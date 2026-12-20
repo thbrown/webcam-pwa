@@ -152,3 +152,46 @@ $max-width: 760px;
     font-size: 12px;
     cursor: pointer;
 }
+
+// Camera settings rows: "label | control". Phones report many settings with
+// multi-word options (manual / single-shot / continuous); the old fixed 70%
+// label width plus non-shrinking buttons pushed rows past the screen edge.
+// Let a row wrap so a wide control drops below its label on narrow screens
+label:has(> .capability-label) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}
+
+.capability-label {
+    flex: 1 1 110px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-right: 6px;
+}
+
+.capability-input {
+    // Sits beside the label when there's room for ~260px, else wraps below
+    flex: 1 1 260px;
+    min-width: 0;
+    max-width: 100%;
+
+    .bp5-button {
+        min-width: 0;
+        padding-left: 4px;
+        padding-right: 4px;
+    }
+
+    .bp5-button-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.capability-slider {
+    flex: 1 1 220px;
+    min-width: 0;
+    overflow: hidden;
+    padding-right: 25px;
+    padding-left: 15px;
+}

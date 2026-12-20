@@ -11,23 +11,14 @@ export const App: React.FC = () => {
   const [recordingStatus, setRecordingStatus] =
     useState<RecordingStatus>("Stopped");
   const [initializing, setInitializing] = useState<boolean>(true);
-  const [screenWidth, setScreenWidth] = useState(
-    window.innerWidth ||
-      document.documentElement.clientWidth ||
-      document.body.clientWidth
-  );
+  // Viewport width (not screen.availWidth, which ignores split-screen and
+  // desktop window sizes)
+  const [screenWidth, setScreenWidth] = useState(window.innerWidth);
 
-  const handleResize = () => {
-    setScreenWidth(screen.availWidth);
-  };
-
-  // Screen width state
   useEffect(() => {
-    handleResize();
+    const handleResize = () => setScreenWidth(window.innerWidth);
     window.addEventListener("resize", handleResize);
-    return () => {
-      window.removeEventListener("resize", handleResize);
-    };
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
   // Persist select fields on change
@@ -60,17 +51,7 @@ export const App: React.FC = () => {
     <ErrorBoundary>
       <HotkeysProvider>
         <div className="wrapper">
-          <div
-            style={{
-              position: "fixed",
-              top: "0",
-              left: "0",
-              width: "100%",
-              height: "100vh",
-              backgroundColor,
-              zIndex: "-1",
-            }}
-          ></div>
+          <div className="page-background" style={{ backgroundColor }}></div>
           <div className="main-margin">
             <Main
               recordingStatus={recordingStatus}

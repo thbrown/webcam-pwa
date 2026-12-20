@@ -1,7 +1,27 @@
+html,
+body {
+  // Stop iOS/Android rubber-band overscroll (which dragged the sticky camera
+  // preview partly off screen) and pull-to-refresh reloading mid-recording
+  overscroll-behavior: none;
+}
+
 .wrapper {
   max-width: 760px;
   margin: 0 auto;
-  height: 100vh;
+  // 100vh is taller than the visible area on phones (it ignores the browser
+  // toolbars), which made the page always scroll a little. dvh tracks the
+  // actual visible height; vh is the fallback for older browsers.
+  min-height: 100vh;
+  min-height: 100dvh;
+  // Safety net: nothing may widen the page. clip (unlike hidden) doesn't
+  // create a scroll container, so the sticky camera preview keeps working.
+  overflow-x: clip;
+}
+
+.page-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
 }
 
 .main-margin {

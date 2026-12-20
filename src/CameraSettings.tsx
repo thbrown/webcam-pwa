@@ -317,7 +317,7 @@ export const CameraSettings = React.memo(
                 // Render radio buttons for arrays
                 return (
                   <Label style={{ display: "flex" }}>
-                    <div style={{ width: "70%", overflow: "auto" }}>{key}</div>
+                    <div className="capability-label">{key}</div>
                     <SegmentedControl
                       className="capability-input"
                       key={index}
@@ -361,15 +361,8 @@ export const CameraSettings = React.memo(
                 const shortStep = roundToShortReadable(step);
                 return (
                   <Label style={{ display: "flex" }}>
-                    <div style={{ width: "70%", overflow: "auto" }}>{key}</div>
-                    <div
-                      style={{
-                        width: "100%",
-                        overflow: "hidden",
-                        paddingRight: "25px",
-                        paddingLeft: "15px",
-                      }}
-                    >
+                    <div className="capability-label">{key}</div>
+                    <div className="capability-slider">
                       <Slider
                         max={max}
                         min={min}
@@ -438,7 +431,7 @@ export const CameraSettings = React.memo(
                 }}
               >
                 <Label style={{ display: "flex" }}>
-                  <div style={{ width: "70%" }}>aspectRatio</div>
+                  <div className="capability-label">aspectRatio</div>
                   <SegmentedControl
                     className="capability-input"
                     inline
@@ -460,17 +453,20 @@ export const CameraSettings = React.memo(
             if (enableCustomResolution) {
               settingsElements.unshift(
                 <Label key={"-2"} style={{ display: "flex" }}>
-                  <div style={{ width: "70%" }}></div>
+                  <div className="capability-label"></div>
                   <div
                     style={{
                       display: "flex",
-                      width: "60%",
+                      flex: "1 1 0",
+                      minWidth: 0,
                       justifyContent: "space-between",
                     }}
                   >
                     <input
                       style={{
-                        minWidth: "50px",
+                        flex: "1 1 0",
+                        minWidth: "40px",
+                        width: 0,
                         marginLeft: "3px",
                         marginRight: "3px",
                       }}
@@ -484,7 +480,9 @@ export const CameraSettings = React.memo(
                     ></input>
                     <input
                       style={{
-                        minWidth: "50px",
+                        flex: "1 1 0",
+                        minWidth: "40px",
+                        width: 0,
                         marginLeft: "3px",
                         marginRight: "3px",
                       }}
@@ -498,7 +496,7 @@ export const CameraSettings = React.memo(
                     ></input>
                     <Button
                       style={{
-                        width: "75px",
+                        flex: "0 0 auto",
                         marginLeft: "3px",
                         marginRight: "3px",
                       }}
@@ -519,7 +517,7 @@ export const CameraSettings = React.memo(
                 }}
               >
                 <Label style={{ display: "flex" }}>
-                  <div style={{ width: "70%" }}>resolution</div>
+                  <div className="capability-label">resolution</div>
                   <SegmentedControl
                     className="capability-input"
                     inline
