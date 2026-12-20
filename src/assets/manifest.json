@@ -28,6 +28,7 @@
   ],
   "background_color": "#ffce34",
   "theme_color": "#ffce34",
+  "id": "/index.html?source=applaunch",
   "start_url": "/index.html?source=applaunch",
   "display": "standalone",
   "scope": "/"

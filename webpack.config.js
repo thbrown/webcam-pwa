@@ -2,27 +2,44 @@ const path = require("path");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
 const CopyPlugin = require("copy-webpack-plugin");
 const { GenerateSW } = require("workbox-webpack-plugin");
-const BundleAnalyzerPlugin =
-  require("webpack-bundle-analyzer").BundleAnalyzerPlugin;
 
 const isDevServer = process.argv.includes("serve");
 console.log("Is dev server", isDevServer);
-const webpack = require("webpack");
 
 const plugins = [
   new HtmlWebpackPlugin({
-    filename: isDevServer ? "index.html" : "../docs/index.html",
+    // Relative to output.path. (This used to be "../docs/index.html", which made
+    // Workbox precache "/docs/index.html" - a URL that doesn't exist on the site -
+    // so the app shell was never available offline.)
+    filename: "index.html",
     template: "src/index.html",
   }),
   new CopyPlugin({
-    patterns: [{ from: "src/assets", to: "" }],
+    patterns: [
+      { from: "src/assets", to: "" },
+      // GitHub Pages custom domain; output.clean would otherwise delete it
+      { from: "CNAME", to: "" },
+    ],
   }),
-  // new BundleAnalyzerPlugin(),
 ];
 
 // Only use the service worker in production
 if (!isDevServer) {
-  plugins.push(new GenerateSW({ maximumFileSizeToCacheInBytes: 50000000 })); // 50MB
+  plugins.push(
+    new GenerateSW({
+      swDest: "service-worker.js",
+      maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+      exclude: [/\.map$/, /LICENSE/, /^CNAME$/],
+      // The manifest launches "/index.html?source=applaunch"; Workbox only strips
+      // utm_* and fbclid by default, so launching offline missed the precache.
+      ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^source$/],
+      // Any navigation (e.g. "/", "/index.html?…") is served the cached app shell
+      navigateFallback: "index.html",
+      cleanupOutdatedCaches: true,
+      // No skipWaiting: the page prompts the user and posts SKIP_WAITING, so an
+      // update never swaps code underneath an in-progress recording.
+    })
+  );
 }
 
 module.exports = {
@@ -32,7 +49,10 @@ module.exports = {
     path: isDevServer
       ? path.resolve(__dirname, "dev")
       : path.resolve(__dirname, "docs"), // Because this is where GitHub Pages likes it
-    filename: "bundle.js",
+    filename: isDevServer ? "[name].js" : "[name].[contenthash:8].js",
+    chunkFilename: isDevServer ? "[name].js" : "[name].[contenthash:8].js",
+    assetModuleFilename: "[contenthash:8][ext]",
+    clean: true,
   },
   plugins,
   devServer: {
@@ -43,10 +63,7 @@ module.exports = {
   },
   resolve: {
     extensions: [".tsx", ".ts", ".js"],
-    fallback: {
-      path: false,
-      fs: false,
-    },
+    fallback: { path: false, fs: false },
   },
   module: {
     rules: [
@@ -65,25 +82,12 @@ module.exports = {
         use: ["style-loader", "css-loader", "sass-loader"],
       },
       {
-        test: /\.(png|woff|woff2|eot|ttf|svg)$/,
-        loader: "url-loader",
-        options: { limit: false },
-      },
-      {
-        test: /\.worker\.ts$/,
-        use: { loader: "worker-loader" },
-      },
-      {
-        test: /\.worker\.js$/,
-        use: { loader: "worker-loader" },
+        test: /\.(png|woff|woff2|eot|ttf|svg|gif)$/,
+        type: "asset/resource",
       },
     ],
   },
   stats: {
     errorDetails: true,
-    // Not ideal, but this warning showed up after adding ffmpeg wasm and I can't figure out how to ignore it except for this, ffmpeg seems to work
-    warningsFilter: [
-      /Critical dependency: the request of a dependency is an expression/,
-    ],
   },
 };
