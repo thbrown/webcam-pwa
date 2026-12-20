@@ -108,3 +108,32 @@ $max-width: 760px;
     }
   }
 */
+
+// Replaces the JS resize handler that set heights to width / 2.031
+.camera-preview {
+    width: 100%;
+    padding: 3px;
+    background-color: black;
+    box-shadow: 0 3px 10px rgb(0 0 0 / 1);
+    max-height: 50vh;
+    min-height: 160px;
+    object-fit: contain;
+}
+
+.video-placeholder {
+    aspect-ratio: 2.031 / 1;
+    max-height: 50vh;
+    min-height: 160px;
+    justify-content: center;
+}
+
+.resolution-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 1;
+    color: white;
+    background: rgba(0, 0, 0, 0.5);
+    border-radius: 3px;
+    padding: 0 5px;
+}

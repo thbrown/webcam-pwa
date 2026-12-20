@@ -8,20 +8,25 @@ import {
   Spinner,
 } from "@blueprintjs/core";
 import { ChevronDown, ChevronRight } from "@blueprintjs/icons";
-import { groupedSettings } from "./Utils/SettingsStorageUtils";
 import { CameraStatus, RecordingStatus } from "./Types";
-import { setSetting } from "./Utils/SettingsStorageUtils";
+import { GROUPED_SETTINGS } from "./Camera/useCamera";
+import { DesiredConstraints } from "./Camera/cameraSettingsStore";
+
+// Display order: ungrouped first, then each group, resolution last
+const groupedSettings: string[][] = [
+  ...GROUPED_SETTINGS,
+  ["width", "height", "aspectRatio"],
+];
 
 interface CameraSettingsProps {
-  setCameraSettings: (value: React.SetStateAction<MediaTrackSettings>) => void;
   cameraStatus: CameraStatus;
   cameraSettings: MediaTrackSettings;
-  activeTrack: MediaStreamTrack;
-  supportedCameraCapabilities: MediaTrackCapabilities;
+  supportedCameraCapabilities: MediaTrackCapabilities | undefined;
   recordingStatus: RecordingStatus;
-  cameraSettingsLoading: string[];
-  setCameraSettingsLoading: (value: string[]) => void;
-  applySettingsChanges: (constraints: MediaTrackConstraints) => Promise<void>;
+  /** Settings with a change in flight */
+  pendingKeys: string[];
+  applyConstraints: (patch: DesiredConstraints) => Promise<void>;
+  resetSettings: () => Promise<void>;
   screenOrientation: "portrait" | "landscape";
 }
 
@@ -93,28 +98,11 @@ export const CameraSettings = React.memo(
         return Math.min(Math.max(value, min), max);
       };
 
+      // Only called with the fixed "W:H" options below
       const parseAspectRatio = (aspectRatioString: string) => {
-        const parts = aspectRatioString.split(":");
-
-        // Invalid aspect ratio format
-        if (parts.length !== 2) {
-          alert(
-            "Invalid aspectRatio. Please enter a number followed by ':' then another number."
-          );
-        }
-
-        const numerator = parseInt(parts[0]);
-        const denominator = parseInt(parts[1]);
-
-        if (
-          isNaN(numerator) ||
-          isNaN(denominator) ||
-          denominator === 0 ||
-          numerator === 0
-        ) {
-          alert("Invalid aspectRatio. Please enter numerical non-zero values.");
-        }
-
+        const [numerator, denominator] = aspectRatioString
+          .split(":")
+          .map((v) => parseInt(v));
         return numerator / denominator;
       };
 
@@ -122,31 +110,34 @@ export const CameraSettings = React.memo(
         value: string,
         settingsKey: keyof MediaTrackConstraintSet
       ): void => {
-        const patch: MediaTrackConstraintSet = {};
+        const patch: Record<string, unknown> = {};
 
         // Some values have a toggle to alternate between "manual" and "continuous" (auto) modes.
         // Selecting these wont have any effect unless we also set a value
         if (value === "manual") {
           // Find the custom priority group to which the keys belong
           const otherSettingsInGroup = groupedSettings
-            ?.find((group) => group.includes(settingsKey))
-            .filter((v) => v !== settingsKey);
+            .find((group) => group.includes(settingsKey))
+            ?.filter((v) => v !== settingsKey);
           if (otherSettingsInGroup !== undefined) {
             for (let settingKey of otherSettingsInGroup) {
-              const currentValue = props.cameraSettings[settingKey] as number;
-              const capabilities = props.supportedCameraCapabilities[
+              const currentValue = (props.cameraSettings as Record<string, unknown>)[
                 settingKey
-              ] as { min: number; max: number };
+              ] as number;
+              const capabilities = (
+                props.supportedCameraCapabilities as Record<string, unknown>
+              )?.[settingKey] as { min?: number; max?: number } | undefined;
 
+              // Capabilities may not list the value (crashed before)
               if (
-                capabilities.min !== undefined &&
-                capabilities.max !== undefined
+                capabilities?.min !== undefined &&
+                capabilities?.max !== undefined
               ) {
                 if (
                   currentValue <= capabilities.max &&
                   currentValue >= capabilities.min
                 ) {
-                  patch[settingKey] = props.cameraSettings[settingKey];
+                  patch[settingKey] = currentValue;
                 } else {
                   patch[settingKey] =
                     capabilities.min +
@@ -157,17 +148,14 @@ export const CameraSettings = React.memo(
           }
         }
         patch[settingsKey] = value;
-        const constraints: MediaTrackConstraints = {
-          advanced: [patch],
-        };
-        props.applySettingsChanges(constraints);
+        props.applyConstraints(patch as DesiredConstraints);
       };
 
       const handleAdvancedOptionNumberChange = (
         value: number,
         settingsKey: keyof MediaTrackConstraintSet
       ): void => {
-        const patch: MediaTrackConstraintSet = {};
+        const patch: Record<string, unknown> = {};
 
         // Toggle the manual mode if we are changing a setting with a continuous/manual distinction
         const settingsGroup = groupedSettings
@@ -175,19 +163,17 @@ export const CameraSettings = React.memo(
           ?.filter((v) => v.endsWith("Mode"));
         if (settingsGroup !== undefined) {
           for (let settingKey of settingsGroup) {
-            const constr = props.supportedCameraCapabilities[settingKey];
-            // Idk why we need this cast "as never"
-            if (Array.isArray(constr) && constr.includes("manual" as never)) {
+            const modes = (
+              props.supportedCameraCapabilities as Record<string, unknown>
+            )?.[settingKey];
+            if (Array.isArray(modes) && modes.includes("manual")) {
               patch[settingKey] = "manual";
             }
           }
         }
 
         patch[settingsKey] = value;
-        const constraints: MediaTrackConstraints = {
-          advanced: [patch],
-        };
-        props.applySettingsChanges(constraints);
+        props.applyConstraints(patch as DesiredConstraints);
       };
 
       const applyCustomResolution = (): void => {
@@ -203,10 +189,7 @@ export const CameraSettings = React.memo(
           width,
           height,
         };
-        const constraints: MediaTrackConstraints = {
-          advanced: [patch],
-        };
-        props.applySettingsChanges(constraints);
+        props.applyConstraints(patch as DesiredConstraints);
       };
 
       const handleResolutionChange = (value: resolution): void => {
@@ -226,17 +209,14 @@ export const CameraSettings = React.memo(
           height,
           aspectRatio: specifiedAspectRatio,
         };
-        const constraints: MediaTrackConstraints = {
-          advanced: [patch],
-        };
-        props.applySettingsChanges(constraints);
+        props.applyConstraints(patch as DesiredConstraints);
         setCustomResolutionWidth(undefined);
         setCustomResolutionHeight(undefined);
       };
 
       const resetCamera = () => {
-        setSetting("cameraSettings", undefined);
-        window.location.reload();
+        // Clears this camera's saved settings and reopens it (no page reload)
+        props.resetSettings();
       };
 
       const handleAspectRatioChange = (value: aspectRatio): void => {
@@ -248,10 +228,7 @@ export const CameraSettings = React.memo(
           width,
           aspectRatio,
         };
-        const constraints: MediaTrackConstraints = {
-          advanced: [patch],
-        };
-        props.applySettingsChanges(constraints);
+        props.applyConstraints(patch as DesiredConstraints);
       };
 
       const capabilitiesSort = (
@@ -469,7 +446,7 @@ export const CameraSettings = React.memo(
                     options={["16:9", "3:2", "4:3", "1:1"].map((item) => ({
                       label: item.toString(),
                       value: item.toString(),
-                      disabled: props.cameraSettingsLoading.length !== 0,
+                      disabled: props.pendingKeys.length !== 0,
                     }))}
                     value={getAspectRatio(props.cameraSettings.aspectRatio)}
                     onValueChange={(v) =>
@@ -557,7 +534,7 @@ export const CameraSettings = React.memo(
                       .map((item) => ({
                         label: item.toString(),
                         value: item.toString(),
-                        disabled: props.cameraSettingsLoading.length !== 0,
+                        disabled: props.pendingKeys.length !== 0,
                       }))}
                     value={
                       enableCustomResolution
@@ -612,7 +589,7 @@ export const CameraSettings = React.memo(
             </div>
           ) : null}
           {areAdvancedOptionsEnabled ? (
-            Object.keys(props.supportedCameraCapabilities).length === 0 ? (
+            Object.keys(props.supportedCameraCapabilities ?? {}).length === 0 ? (
               <div className="expansion-content">
                 <i>No camera settings available</i>
               </div>
@@ -631,8 +608,14 @@ export const CameraSettings = React.memo(
         </>
       );
     } catch (e) {
-      console.error(e);
-      alert("Camera Settings Error " + e + " - " + e.stack);
+      // Some camera reports unexpected capability shapes; don't take the
+      // whole app down (and don't alert(), which blocks capture timers)
+      console.error("Camera settings render error", e);
+      return (
+        <div className="expansion-content">
+          <i>Camera settings couldn't be displayed: {String(e)}</i>
+        </div>
+      );
     }
   }
 );

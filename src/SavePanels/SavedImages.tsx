@@ -21,7 +21,7 @@ export function SavedImages(
   props: SaveImageMetadata & {
     reloadSavedMedia: () => void;
     setImagesToShow: (images: CapturedFrame[]) => void;
-    setCameraSettings: (value: MediaTrackSettings) => void;
+    setRestoreResolution: (value: { width: number; height: number }) => void;
     setRecordingMode: (value: RecordingMode) => void;
     setCapturedFrames: (value: CapturedFrame[]) => void;
     setRecordingStatus: (value: RecordingStatus) => void;
@@ -67,9 +67,10 @@ export function SavedImages(
     props.setRecordingStatus("Paused");
     props.setRecordingMode(mode);
     props.setCapturedFrames(images);
-    // TODO: does this work for landscape and portrait modes?
-    // TODO: what happens if camera permissions aren't granted?
-    props.setCameraSettings({ width: props.width, height: props.height });
+    // Applied once the camera is running (waits for permission if needed)
+    if (props.width && props.height) {
+      props.setRestoreResolution({ width: props.width, height: props.height });
+    }
   };
 
   const date = new Date(props.timestamp).toLocaleDateString("en-US");

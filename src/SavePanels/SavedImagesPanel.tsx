@@ -13,7 +13,7 @@ interface RecordingPanelProps {
   savedImages: SaveImageMetadata[];
   reloadSavedMedia: () => void;
   setImagesToShow: (images: CapturedFrame[]) => void;
-  setCameraSettings: (value: MediaTrackSettings) => void;
+  setRestoreResolution: (value: { width: number; height: number }) => void;
   setRecordingMode: (value: RecordingMode) => void;
   setCapturedFrames: (value: CapturedFrame[]) => void;
   setRecordingStatus: (value: RecordingStatus) => void;
@@ -50,7 +50,7 @@ export function SavedImagesPanel(props: RecordingPanelProps): JSX.Element {
       setImagesToShow={props.setImagesToShow}
       width={video.width}
       height={video.height}
-      setCameraSettings={props.setCameraSettings}
+      setRestoreResolution={props.setRestoreResolution}
       setRecordingMode={props.setRecordingMode}
       setCapturedFrames={props.setCapturedFrames}
       setRecordingStatus={props.setRecordingStatus}

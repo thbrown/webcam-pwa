@@ -44,7 +44,9 @@ export function Main(props: MainProps): JSX.Element {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [installedApps, setInstalledApps] = useState(null);
 
-  const [cameraSettings, setCameraSettings] = useState<MediaTrackSettings>({});
+  const [restoreResolution, setRestoreResolution] = useState<
+    { width: number; height: number } | undefined
+  >(undefined);
   const [recordingMode, setRecordingMode] =
     useState<RecordingMode>("Timelapse");
   const [capturedFrames, setCapturedFrames] = useState<CapturedFrame[]>([]);
@@ -230,8 +232,8 @@ export function Main(props: MainProps): JSX.Element {
               setInfoDialogContent={setInfoDialogContent}
               initializing={props.initializing}
               setInitializing={props.setInitializing}
-              cameraSettings={cameraSettings}
-              setCameraSettings={setCameraSettings}
+              restoreResolution={restoreResolution}
+              clearRestoreResolution={() => setRestoreResolution(undefined)}
               recordingMode={recordingMode}
               setRecordingMode={setRecordingMode}
               capturedFrames={capturedFrames}
@@ -265,7 +267,7 @@ export function Main(props: MainProps): JSX.Element {
               savedImages={savedImages}
               reloadSavedMedia={reloadSavedMedia}
               setImagesToShow={setImagesToShow}
-              setCameraSettings={setCameraSettings}
+              setRestoreResolution={setRestoreResolution}
               setRecordingMode={setRecordingMode}
               setCapturedFrames={setCapturedFrames}
               setRecordingStatus={props.setRecordingStatus}

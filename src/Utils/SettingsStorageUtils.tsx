@@ -24,7 +24,6 @@ export const getSetting = async <T,>(
   const result = await localforage.getItem<T | null>(
     getSettingsKey(settingName)
   );
-  console.log("Getting ", getSettingsKey(settingName), result);
   return result ?? null;
 };
 
@@ -32,7 +31,6 @@ export const setSetting = async <T,>(
   settingName: string,
   settingValue: T
 ): Promise<void> => {
-  console.log("Setting ", getSettingsKey(settingName), settingValue);
   await localforage.setItem<T | null>(
     getSettingsKey(settingName),
     settingValue
@@ -83,24 +81,3 @@ export const clearFrames = async () => {
   await Promise.all(allStoredPromises);
   return;
 };
-
-// Order matters here (later settings will be applied later, put more important things last)
-export const groupedSettings: (keyof MediaTrackSettings)[][] = [
-  [
-    "whiteBalanceMode" as keyof MediaTrackSettings,
-    "colorTemperature" as keyof MediaTrackSettings,
-  ],
-  [
-    "focusMode" as keyof MediaTrackSettings,
-    "focusDistance" as keyof MediaTrackSettings,
-  ],
-  [
-    "exposureMode" as keyof MediaTrackSettings,
-    "exposureTime" as keyof MediaTrackSettings,
-  ],
-  [
-    "width" as keyof MediaTrackSettings,
-    "height" as keyof MediaTrackSettings,
-    "aspectRatio" as keyof MediaTrackSettings,
-  ],
-];
