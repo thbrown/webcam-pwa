@@ -45,6 +45,8 @@ type CameraState = {
   settings: MediaTrackSettings;
   /** The track exists but isn't delivering frames (backgrounded, interrupted) */
   muted: boolean;
+  /** Camera intentionally released between captures (low power mode) */
+  suspended: boolean;
 };
 
 const errorKind = (e: unknown): CameraError => {
@@ -139,6 +141,7 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     permission: undefined,
     settings: {},
     muted: false,
+    suspended: false,
   });
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   /** Keys with an applyConstraints call in flight (for spinners) */
@@ -266,6 +269,7 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     setState((s) => ({
       ...s,
       status: "initialized",
+      suspended: false,
       permission: "granted",
       error: undefined,
       track,
@@ -415,13 +419,16 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
       enqueue(async () => {
         suspendedRef.current = true;
         stopTracks();
-        setState((s) => ({ ...s, track: undefined, muted: false }));
+        setState((s) => ({ ...s, track: undefined, muted: false, suspended: true }));
       }),
     []
   );
 
   /** Re-open after suspend(), with the same device, settings and locks */
   const resume = useCallback(async () => {
+    if (!suspendedRef.current && trackRef.current?.readyState === "live") {
+      return;
+    }
     await open(deviceIdRef.current);
   }, [open]);
 

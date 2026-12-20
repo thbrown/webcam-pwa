@@ -27,6 +27,8 @@ interface SolarParametersProps {
   recordingStatus: RecordingStatus;
   enableSavePictures: boolean;
   setEnableSavePictures: (value: boolean) => void;
+  lowPowerMode: boolean;
+  setLowPowerMode: (value: boolean) => void;
 }
 
 export function SolarParameters(props: SolarParametersProps): JSX.Element {
@@ -240,6 +242,13 @@ export function SolarParameters(props: SolarParametersProps): JSX.Element {
             >
               Get My Location
             </Button>
+            <div style={{ padding: "7px" }}>
+              <Checkbox
+                checked={props.lowPowerMode}
+                onChange={() => props.setLowPowerMode(!props.lowPowerMode)}
+                label="Low power: turn the camera off between captures"
+              />
+            </div>
           </div>
 
           <div className={"expansion-button-container"}>

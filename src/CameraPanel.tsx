@@ -17,6 +17,7 @@ import {
   Camera as CameraIcon,
   MobileVideo,
   Flash,
+  Moon,
 } from "@blueprintjs/icons";
 import {
   compileVideo,
@@ -24,7 +25,14 @@ import {
   savePictures,
   saveVideo,
 } from "./Utils/VideoStorageUtils";
-import { grabFrame } from "./Utils/FrameUtils";
+import { grabFrame, waitForVideoFrames } from "./Utils/FrameUtils";
+import { useWakeLock } from "./Utils/useWakeLock";
+import { ScreenOffOverlay } from "./ScreenOffOverlay";
+
+/** Low power mode only kicks in when frames are at least this far apart */
+export const LOW_POWER_MIN_INTERVAL_MS = 30_000;
+/** How long before a capture the camera is turned back on in low power mode */
+const WARMUP_MS = 4_000;
 import { showError } from "./Utils/Toaster";
 import { TimelapseRecordingStats } from "./Timelapse/TimelapseRecordingStats";
 import { StopMotionRecordingStats } from "./StopMotion/StopMotionRecordingStats";
@@ -123,6 +131,11 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   const [outputDuration, setOutputDuration] = useState<number>(1000);
   const [outputFPS, setOutputFPS] = useState<number>(30);
   const [enableSavePictures, setEnableSavePictures] = useState<boolean>(true);
+  const [lockDuringTimelapse, setLockDuringTimelapse] = useState<boolean>(true);
+  const [lowPowerMode, setLowPowerMode] = useState<boolean>(false);
+  const [screenOff, setScreenOff] = useState<boolean>(false);
+  /** Whether the running recording turns the camera off between frames */
+  const lowPowerActiveRef = useRef(false);
 
   // Timelapse State
   const [timelapseInterval, setTimelapseInterval] = useState<number>(1000);
@@ -144,6 +157,11 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   usePersistOnChange(outputSpec, "outputSpec", props.initializing);
   usePersistOnChange(outputFPS, "outputFPS", props.initializing);
   usePersistOnChange(outputDuration, "outputDuration", props.initializing);
+  usePersistOnChange(lockDuringTimelapse, "lockDuringTimelapse", props.initializing);
+  usePersistOnChange(lowPowerMode, "lowPowerMode", props.initializing);
+
+  // Keep the screen (and with it the page and camera) awake while recording
+  useWakeLock(props.recordingStatus === "Recording");
 
   // Frames are persisted one at a time (rewriting the array each capture is slow)
   useEffect(() => {
@@ -171,6 +189,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       await updateSetting("outputSpec", setOutputSpec);
       await updateSetting("outputFPS", setOutputFPS);
       await updateSetting("outputDuration", setOutputDuration);
+      await updateSetting("lockDuringTimelapse", setLockDuringTimelapse);
+      await updateSetting("lowPowerMode", setLowPowerMode);
 
       const frames = await getSavedFrames();
       if (frames.length > 0) props.setCapturedFrames(frames);
@@ -241,6 +261,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     if (!canvasRef.current || !videoRef.current) return;
     let image: Blob;
     try {
+      // No-op when the camera is already streaming
+      await waitForVideoFrames(videoRef.current);
       image = await grabFrame(videoRef.current, canvasRef.current);
     } catch (e) {
       showError("Failed to capture frame", e);
@@ -265,6 +287,47 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     }, 1);
   };
 
+  /**
+   * Schedule a capture at `target`. In low power mode the camera is turned
+   * off between captures and turned back on WARMUP_MS before the target.
+   */
+  const scheduleCaptureAt = (
+    runId: number,
+    target: number,
+    onFire: (lateByMs: number) => Promise<void>
+  ) => {
+    const isCurrent = () => runId === runIdRef.current;
+    const fire = async (lateByMs: number) => {
+      if (!isCurrent()) return;
+      if (lowPowerActiveRef.current) {
+        // Woken late (device slept) or never suspended: make sure it's on
+        await camera.resume();
+        await waitForVideoFrames(videoRef.current, { settleFrames: 2 });
+      }
+      if (!isCurrent()) return;
+      await onFire(lateByMs);
+    };
+
+    if (lowPowerActiveRef.current && target - Date.now() > 2 * WARMUP_MS) {
+      camera.suspend();
+      taskRef.current = scheduleAt(target - WARMUP_MS, async () => {
+        if (!isCurrent()) return;
+        await camera.resume();
+        if (!isCurrent()) return;
+        taskRef.current = scheduleAt(target, fire);
+      });
+    } else {
+      taskRef.current = scheduleAt(target, fire);
+    }
+  };
+
+  /** Undo recording-only camera changes (low power, locked exposure) */
+  const restoreCamera = () => {
+    lowPowerActiveRef.current = false;
+    camera.resume();
+    camera.unlockAutoSettings();
+  };
+
   const scheduleSolarTimelapse = (): void => {
     if (captureTimes.length === 0) {
       props.setInfoDialogContent(
@@ -278,6 +341,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     cancelSchedule();
     const runId = runIdRef.current;
     props.setRecordingStatus("Recording");
+    // Solar captures are hours apart: always worth turning the camera off
+    lowPowerActiveRef.current = lowPowerMode;
 
     const queue = getTimes(location.latitude, location.longitude).filter((v) =>
       captureTimes.includes(v.type)
@@ -298,8 +363,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     setStatusMessage("solar", undefined);
 
     const next = queue[0];
-    taskRef.current = scheduleAt(next.time.getTime(), async (lateByMs) => {
-      if (runId !== runIdRef.current) return;
+    scheduleCaptureAt(runId, next.time.getTime(), async (lateByMs) => {
       setStatusMessage(
         "late",
         lateByMs > 60_000
@@ -322,17 +386,15 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     // Captures are anchored to the start time (no drift); see nextIntervalTarget
     const anchor = Date.now();
     const interval = timelapseInterval;
+    lowPowerActiveRef.current =
+      lowPowerMode && interval >= LOW_POWER_MIN_INTERVAL_MS;
 
     const scheduleNext = () => {
       if (runId !== runIdRef.current) return;
-      taskRef.current = scheduleAt(
-        nextIntervalTarget(anchor, interval),
-        async () => {
-          if (runId !== runIdRef.current) return;
-          await timedCapture();
-          scheduleNext();
-        }
-      );
+      scheduleCaptureAt(runId, nextIntervalTarget(anchor, interval), async () => {
+        await timedCapture();
+        scheduleNext();
+      });
     };
 
     // Warn if a capture takes longer than the interval (slots get skipped)
@@ -350,6 +412,11 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     // Delay the first capture a tick so the start button stays responsive
     setTimeout(async () => {
       if (runId !== runIdRef.current) return;
+      // Fix exposure/focus/white balance at their current auto values so the
+      // timelapse doesn't flicker; also makes low-power wake-ups instant
+      if (lockDuringTimelapse) {
+        await camera.lockAutoSettings();
+      }
       await timedCapture();
       scheduleNext();
     }, 1);
@@ -357,6 +424,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   const discardFrames = async (): Promise<void> => {
     cancelSchedule();
+    restoreCamera();
     props.setRecordingStatus("Stopped");
     props.setCapturedFrames([]);
   };
@@ -375,6 +443,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   const stopAndSave = () => {
     setSavingVideo(true);
     cancelSchedule();
+    restoreCamera();
     props.setRecordingStatus("Stopped");
 
     let processedCaptures = props.capturedFrames;
@@ -455,6 +524,9 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       return;
     }
     cancelSchedule();
+    // Keep exposure locked across pause/resume, but bring the preview back
+    lowPowerActiveRef.current = false;
+    camera.resume();
     props.setRecordingStatus("Paused");
   };
 
@@ -466,14 +538,23 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     props.recordingStatus === "Paused";
 
   const getCameraOverlay = (): JSX.Element | null => {
-    if (camera.status === "initialized") {
-      return null;
-    }
     const placeholder = (color: string, content: React.ReactNode) => (
       <div style={{ backgroundColor: color }} className="video-placeholder">
         {content}
       </div>
     );
+    if (camera.suspended) {
+      return placeholder(
+        "#222",
+        <div style={{ color: "white" }}>
+          Camera off to save power. It turns back on a few seconds before the
+          next frame.
+        </div>
+      );
+    }
+    if (camera.status === "initialized") {
+      return null;
+    }
     if (camera.status === "initializing") {
       return placeholder("LightGray", <Spinner size={64} />);
     }
@@ -597,6 +678,12 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   return (
     <div className="Main">
+      {screenOff && props.recordingStatus === "Recording" ? (
+        <ScreenOffOverlay
+          framesCaptured={props.capturedFrames.length}
+          onWake={() => setScreenOff(false)}
+        />
+      ) : null}
       <Dialog
         title="Select Camera"
         isOpen={isCameraSelectDialogOpen}
@@ -649,6 +736,20 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
           </div>
         ) : null}
         {camera.status === "initialized" && !savingVideo ? getControls() : null}
+        {props.recordingStatus === "Recording" ? (
+          <div
+            className={"overlay-button"}
+            style={{ top: "60px", right: "10px", opacity: ".8" }}
+          >
+            <Tooltip content="Turn display off (keeps recording)">
+              <Button
+                large={true}
+                icon={<Moon />}
+                onClick={() => setScreenOff(true)}
+              ></Button>
+            </Tooltip>
+          </div>
+        ) : null}
         {camera.status === "initialized" ? (
           <div className="resolution-badge">
             {camera.pendingKeys.length === 0 ? (
@@ -666,7 +767,10 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
           playsInline
           className="camera-preview"
           style={{
-            display: camera.status === "initialized" ? "block" : "none",
+            display:
+              camera.status === "initialized" && !camera.suspended
+                ? "block"
+                : "none",
           }}
         />
       </div>
@@ -723,6 +827,10 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
                       recordingStatus={props.recordingStatus}
                       enableSavePictures={enableSavePictures}
                       setEnableSavePictures={setEnableSavePictures}
+                      lockDuringTimelapse={lockDuringTimelapse}
+                      setLockDuringTimelapse={setLockDuringTimelapse}
+                      lowPowerMode={lowPowerMode}
+                      setLowPowerMode={setLowPowerMode}
                     />
                     {cameraSettingsPanel}
                   </div>
@@ -803,6 +911,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
                       recordingStatus={props.recordingStatus}
                       enableSavePictures={enableSavePictures}
                       setEnableSavePictures={setEnableSavePictures}
+                      lowPowerMode={lowPowerMode}
+                      setLowPowerMode={setLowPowerMode}
                     />
                     {cameraSettingsPanel}
                   </div>

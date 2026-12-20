@@ -57,3 +57,34 @@ export const grabFrame = async (
     );
   });
 };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Wait until the <video> is actually showing camera frames: after the camera
+ * is (re)opened it takes a moment before videoWidth is known, and the first
+ * frames are often dark while the sensor starts up.
+ */
+export const waitForVideoFrames = async (
+  video: HTMLVideoElement,
+  { timeoutMs = 5000, settleFrames = 0 } = {}
+): Promise<void> => {
+  const start = Date.now();
+  while (
+    (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+      !video.videoWidth) &&
+    Date.now() - start < timeoutMs
+  ) {
+    await sleep(50);
+  }
+  for (let i = 0; i < settleFrames; i++) {
+    if ("requestVideoFrameCallback" in video) {
+      await Promise.race([
+        new Promise<void>((r) => video.requestVideoFrameCallback(() => r())),
+        sleep(500),
+      ]);
+    } else {
+      await sleep(100);
+    }
+  }
+};
