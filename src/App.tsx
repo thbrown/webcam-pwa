@@ -5,6 +5,7 @@ import { HotkeysProvider } from "@blueprintjs/core";
 import "./App.scss";
 import { setSetting } from "./Utils/SettingsStorageUtils";
 import { RecordingStatus } from "./Types";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 export const App: React.FC = () => {
   const [recordingStatus, setRecordingStatus] =
@@ -55,8 +56,8 @@ export const App: React.FC = () => {
       backgroundColor = "white";
       break;
   }
-  try {
-    return (
+  return (
+    <ErrorBoundary>
       <HotkeysProvider>
         <div className="wrapper">
           <div
@@ -81,9 +82,6 @@ export const App: React.FC = () => {
           </div>
         </div>
       </HotkeysProvider>
-    );
-  } catch (e) {
-    console.error(e);
-    alert("Top level error" + e + " - " + e.stack);
-  }
+    </ErrorBoundary>
+  );
 };

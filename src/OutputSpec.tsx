@@ -12,7 +12,7 @@ import {
   Spinner,
 } from "@blueprintjs/core";
 
-import { OutputSpec } from "./CameraPanel";
+import { OutputSpec } from "./Types";
 import { ChevronDown, ChevronRight, Media } from "@blueprintjs/icons";
 
 interface OutputSpecProps {

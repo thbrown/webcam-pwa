@@ -2,10 +2,8 @@ import { Button, Tab, Tabs } from "@blueprintjs/core";
 import React, { useRef, useState, useEffect } from "react";
 
 import { Record, Stop, Pause } from "@blueprintjs/icons";
-import { RecordingStatus } from "../App";
-import { OutputSpec, RecordingMode } from "../CameraPanel";
+import { OutputSpec, RecordingMode, RecordingStatus } from "../Types";
 import humanizeDuration from "humanize-duration";
-//const humanizeDuration = require("humanize-duration");
 
 interface StopMotionRecordingStatsProps {
   mode: RecordingMode;

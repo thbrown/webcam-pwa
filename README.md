@@ -10,8 +10,18 @@ Live at: https://camera.endlesswips.com/
 
 ### Build
 
-`npm run build` (to /docs)
+`npm run build` (type-checks, then builds to /docs)
 `npm run build-dev` (to /docs)
+`npm run typecheck`
+
+`/docs` is what GitHub Pages serves, so rebuilding it changes the live site once pushed.
+
+### Offline / PWA
+
+A Workbox service worker (production builds only) precaches the whole app,
+including the video encoder, so recording and encoding work offline. When a new
+version is deployed the app shows a "Reload" toast rather than swapping code
+underneath an in-progress recording.
 
 ### Video encoding
 

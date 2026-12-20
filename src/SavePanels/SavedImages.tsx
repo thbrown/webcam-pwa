@@ -16,7 +16,6 @@ import {
   RecordingStatus,
   SaveImageMetadata,
 } from "../Types";
-import { uniqueId } from "lodash";
 export function SavedImages(
   props: SaveImageMetadata & {
     reloadSavedMedia: () => void;

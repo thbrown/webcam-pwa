@@ -27,6 +27,7 @@ import {
 } from "./Utils/VideoStorageUtils";
 import { grabFrame, waitForVideoFrames } from "./Utils/FrameUtils";
 import { useWakeLock } from "./Utils/useWakeLock";
+import { checkStorageSpace, ensurePersistentStorage } from "./Utils/StorageUtils";
 import { ScreenOffOverlay } from "./ScreenOffOverlay";
 
 /** Low power mode only kicks in when frames are at least this far apart */
@@ -162,6 +163,19 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   // Keep the screen (and with it the page and camera) awake while recording
   useWakeLock(props.recordingStatus === "Recording");
+
+  // Recording is when losing storage would hurt: ask for it to be persistent
+  useEffect(() => {
+    if (props.recordingStatus === "Recording") {
+      ensurePersistentStorage();
+      checkStorageSpace();
+    }
+  }, [props.recordingStatus]);
+  useEffect(() => {
+    if (props.capturedFrames.length > 0 && props.capturedFrames.length % 50 === 0) {
+      checkStorageSpace();
+    }
+  }, [props.capturedFrames.length]);
 
   // Frames are persisted one at a time (rewriting the array each capture is slow)
   useEffect(() => {

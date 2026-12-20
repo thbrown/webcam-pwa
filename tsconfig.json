@@ -1,16 +1,19 @@
 {
-    "compilerOptions": {
-      "outDir": "./docs/",
-      "sourceMap": true,
-      "noImplicitAny": true,
-      "module": "es2020",
-      "target": "es2020",
-      "jsx": "react",
-      "allowJs": true,
-      "moduleResolution": "node",
-      "allowSyntheticDefaultImports" : true,
-      "esModuleInterop" : true,
-      "noEmit": true,
-      "allowImportingTsExtensions": true
-    }
-  }
+  "compilerOptions": {
+    "sourceMap": true,
+    "noImplicitAny": true,
+    "module": "es2020",
+    "target": "es2020",
+    "jsx": "react",
+    "allowJs": true,
+    "moduleResolution": "node",
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src"
+  ]
+}

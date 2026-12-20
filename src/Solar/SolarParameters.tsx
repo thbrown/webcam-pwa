@@ -9,6 +9,7 @@ import {
 import humanizeDuration from "humanize-duration";
 import { ChevronDown, ChevronRight } from "@blueprintjs/icons";
 import { OutputSpec, RecordingStatus } from "../Types";
+import { showToast } from "../Utils/Toaster";
 
 interface SolarParametersProps {
   location: {
@@ -226,14 +227,12 @@ export function SolarParameters(props: SolarParametersProps): JSX.Element {
                     case error.PERMISSION_DENIED:
                       break;
                     case error.POSITION_UNAVAILABLE:
-                      alert("Geo position unavailable.");
+                      showToast("Location unavailable. Enter latitude and longitude manually.", "warning");
                       break;
                     case error.TIMEOUT:
                       break;
                     case error.UNKNOWN_ERROR:
-                      alert(
-                        "An unknown error occurred while fetching geo location."
-                      );
+                      showToast("Couldn't get your location.", "warning");
                       break;
                   }
                 };
