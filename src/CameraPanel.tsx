@@ -35,11 +35,12 @@ import { CameraSettings } from "./CameraSettings";
 import { TimelapseParameters } from "./Timelapse/TimelapseParameters";
 import { StopMotionParameters } from "./StopMotion/StopMotionParameters";
 import { SolarParameters } from "./Solar/SolarParameters";
+import { CaptureTime, getTimes } from "./Utils/SolarTimeUtil";
 import {
-  CaptureTime,
-  getTimes,
-  millisecondsUntilDate,
-} from "./Utils/SolarTimeUtil";
+  nextIntervalTarget,
+  scheduleAt,
+  ScheduledTask,
+} from "./Utils/Scheduler";
 import { SolarRecordingStats } from "./Solar/SolarRecordingStats";
 import {
   setSetting,
@@ -218,60 +219,39 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     }
   }, [props.restoreResolution, camera.status]);
 
-  const intervalIdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastFrameTimestamp = useRef<number | null>(null);
-  const framesCapturedInSession = useRef<number | null>(null);
+  /** The pending scheduled capture, if any */
+  const taskRef = useRef<ScheduledTask | null>(null);
+  /** Bumped on every start/pause/stop so stale capture chains end themselves */
+  const runIdRef = useRef(0);
 
-  const getCapturedFrameObject = (
-    image: Blob,
-    captureQueue: CaptureTime[]
-  ): CapturedFrame => {
-    if (props.recordingMode === "Solar") {
-      return {
-        image,
-        type: { mode: props.recordingMode, solarEvent: captureQueue[0].type },
-      };
-    } else {
-      return { image, type: { mode: props.recordingMode } };
-    }
+  const cancelSchedule = () => {
+    runIdRef.current++;
+    taskRef.current?.cancel();
+    taskRef.current = null;
   };
 
-  // Draw video frame to canvas
-  const captureFrame = async (
-    captureQueue?: CaptureTime[] // Just used for solar capture
-  ): Promise<CapturedFrame> => {
-    // Detect slow recording (if more than 15% too slow)
-    framesCapturedInSession.current =
-      (framesCapturedInSession.current ?? 0) + 1;
-    if (props.recordingMode === "Timelapse") {
-      if (
-        lastFrameTimestamp.current &&
-        Date.now() - lastFrameTimestamp.current >
-          timelapseInterval + timelapseInterval * 0.15 &&
-        framesCapturedInSession.current > 2 // Might take a couple frames to reach steady state
-      ) {
-        setStatusMessages((m) => ({
-          ...m,
-          slow: "WARNING - this device's hardware isn't powerful enough to capture frames at the set rate! Frames will be captured a the fastest rate possible for your selected settings.",
-        }));
-      } else {
-        setStatusMessages(({ slow, ...rest }) => rest);
-      }
-      lastFrameTimestamp.current = Date.now();
-    }
+  const setStatusMessage = (key: string, message: string | undefined) =>
+    setStatusMessages(({ [key]: _old, ...rest }) =>
+      message === undefined ? rest : { ...rest, [key]: message }
+    );
 
-    if (canvasRef.current && videoRef.current) {
-      let image: Blob;
-      try {
-        image = await grabFrame(videoRef.current, canvasRef.current);
-      } catch (e) {
-        showError("Failed to capture frame", e);
-        return;
-      }
-      const newFrame = getCapturedFrameObject(image, captureQueue);
-      props.setCapturedFrames((prevFrames) => [...prevFrames, newFrame]);
-      return newFrame;
+  const captureFrame = async (
+    solarEvent?: string
+  ): Promise<CapturedFrame | undefined> => {
+    if (!canvasRef.current || !videoRef.current) return;
+    let image: Blob;
+    try {
+      image = await grabFrame(videoRef.current, canvasRef.current);
+    } catch (e) {
+      showError("Failed to capture frame", e);
+      return;
     }
+    const newFrame: CapturedFrame =
+      props.recordingMode === "Solar"
+        ? { image, type: { mode: "Solar", solarEvent } }
+        : { image, type: { mode: props.recordingMode } };
+    props.setCapturedFrames((prevFrames) => [...prevFrames, newFrame]);
+    return newFrame;
   };
 
   const captureStopMotionFrame = async (): Promise<void> => {
@@ -285,7 +265,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     }, 1);
   };
 
-  const scheduleSolarTimelapse = async (): Promise<CaptureTime[]> => {
+  const scheduleSolarTimelapse = (): void => {
     if (captureTimes.length === 0) {
       props.setInfoDialogContent(
         <div>
@@ -295,48 +275,89 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       );
       return;
     }
-    props.setRecordingStatus("Recording");
-    const times = getTimes(location.latitude, location.longitude);
-    const filteredTimes = times.filter((v) => captureTimes.includes(v.type));
-    setCaptureQueue(filteredTimes);
-    const nextCapture = millisecondsUntilDate(filteredTimes[0].time);
-
-    intervalIdRef.current = setTimeout(() => {
-      captureSolarFrame(filteredTimes);
-    }, nextCapture);
-    return filteredTimes;
-  };
-
-  // Take frame and keep going
-  const captureSolarFrame = async (
-    captureQueue: CaptureTime[]
-  ): Promise<void> => {
-    await captureFrame(captureQueue);
-    await scheduleSolarTimelapse();
-  };
-
-  const startTimelapse = async (): Promise<void> => {
+    cancelSchedule();
+    const runId = runIdRef.current;
     props.setRecordingStatus("Recording");
 
-    // captureFrame can take a while for larger resolutions, setTimeout to make the start button more responsive
-    setTimeout(async () => {
+    const queue = getTimes(location.latitude, location.longitude).filter((v) =>
+      captureTimes.includes(v.type)
+    );
+    setCaptureQueue(queue);
+
+    if (queue.length === 0) {
+      // e.g. no astronomical dusk during a high-latitude summer
+      setStatusMessage(
+        "solar",
+        "None of the selected solar positions occur in the next two days at this location. Checking again later."
+      );
+      taskRef.current = scheduleAt(Date.now() + 6 * 3600_000, () => {
+        if (runId === runIdRef.current) scheduleSolarTimelapse();
+      });
+      return;
+    }
+    setStatusMessage("solar", undefined);
+
+    const next = queue[0];
+    taskRef.current = scheduleAt(next.time.getTime(), async (lateByMs) => {
+      if (runId !== runIdRef.current) return;
+      setStatusMessage(
+        "late",
+        lateByMs > 60_000
+          ? `The ${next.type} frame was captured ${Math.round(
+              lateByMs / 60_000
+            )} min late (the device was likely asleep). Keep the screen on for accurate captures.`
+          : undefined
+      );
+      await captureFrame(next.type);
+      if (runId === runIdRef.current) scheduleSolarTimelapse();
+    });
+  };
+
+  const startTimelapse = (): void => {
+    cancelSchedule();
+    const runId = runIdRef.current;
+    props.setRecordingStatus("Recording");
+    setStatusMessage("slow", undefined);
+
+    // Captures are anchored to the start time (no drift); see nextIntervalTarget
+    const anchor = Date.now();
+    const interval = timelapseInterval;
+
+    const scheduleNext = () => {
+      if (runId !== runIdRef.current) return;
+      taskRef.current = scheduleAt(
+        nextIntervalTarget(anchor, interval),
+        async () => {
+          if (runId !== runIdRef.current) return;
+          await timedCapture();
+          scheduleNext();
+        }
+      );
+    };
+
+    // Warn if a capture takes longer than the interval (slots get skipped)
+    const timedCapture = async () => {
+      const before = Date.now();
       await captureFrame();
-      intervalIdRef.current = setInterval(captureFrame, timelapseInterval);
+      setStatusMessage(
+        "slow",
+        Date.now() - before > interval
+          ? "WARNING - this device can't capture frames as often as the selected interval. Some frames will be skipped."
+          : undefined
+      );
+    };
+
+    // Delay the first capture a tick so the start button stays responsive
+    setTimeout(async () => {
+      if (runId !== runIdRef.current) return;
+      await timedCapture();
+      scheduleNext();
     }, 1);
   };
 
-  const clearTimer = () => {
-    if (intervalIdRef.current) {
-      clearInterval(intervalIdRef.current);
-      clearTimeout(intervalIdRef.current);
-      intervalIdRef.current = null;
-    }
-  };
-
   const discardFrames = async (): Promise<void> => {
+    cancelSchedule();
     props.setRecordingStatus("Stopped");
-    framesCapturedInSession.current = 0;
-    clearTimer();
     props.setCapturedFrames([]);
   };
 
@@ -353,8 +374,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   const stopAndSave = () => {
     setSavingVideo(true);
-    framesCapturedInSession.current = 0;
-    clearTimer();
+    cancelSchedule();
     props.setRecordingStatus("Stopped");
 
     let processedCaptures = props.capturedFrames;
@@ -434,13 +454,12 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     if (props.recordingStatus !== "Recording") {
       return;
     }
-    clearTimer();
-    framesCapturedInSession.current = 0;
+    cancelSchedule();
     props.setRecordingStatus("Paused");
   };
 
   // Stop taking frames on unmount
-  useEffect(() => clearTimer, []);
+  useEffect(() => cancelSchedule, []);
 
   const isRecordingOrPaused =
     props.recordingStatus === "Recording" ||
