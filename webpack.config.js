@@ -89,4 +89,7 @@ module.exports = {
   stats: {
     errorDetails: true,
   },
+  // The whole app is precached by the service worker for offline use, so
+  // bundle-size hints aren't actionable here
+  performance: { hints: false },
 };
