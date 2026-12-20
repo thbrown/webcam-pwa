@@ -1,0 +1,2 @@
+"use strict";(Array.isArray(self.webpackChunkwebcam_pwa)?self.webpackChunkwebcam_pwa:self.webpackChunkwebcam_pwa=[]).push([[860],{9803(a,e,c){c.r(e),c.d(e,{IconSvgPaths16:()=>r,IconSvgPaths20:()=>s,getIconPaths:()=>u,iconNameToPathsRecordKey:()=>w});var n=c(3261),r=c(3149),s=c(6862),t=c(6134);function u(a,e){var c=(0,n.fL)(a);return e===t.l.STANDARD?r[c]:s[c]}function w(a){return(0,n.fL)(a)}}}]);
+//# sourceMappingURL=blueprint-icons-all-paths.d0379c07.js.map

@@ -1,2 +1,0 @@
-"use strict";(self.webpackChunkwebcam_pwa=self.webpackChunkwebcam_pwa||[]).push([[104],{6720:(a,e,c)=>{c.r(e),c.d(e,{IconSvgPaths16:()=>t,IconSvgPaths20:()=>o,getIconPaths:()=>s,iconNameToPathsRecordKey:()=>u});var n=c(7764),t=c(7578),o=c(9190),r=c(8389);function s(a,e){var c=(0,n.Ho)(a);return e===r.J.STANDARD?t[c]:o[c]}function u(a){return(0,n.Ho)(a)}}}]);
-//# sourceMappingURL=104.bundle.js.map
