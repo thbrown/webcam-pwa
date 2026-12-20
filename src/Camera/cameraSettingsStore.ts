@@ -1,4 +1,5 @@
 import { getSetting, setSetting } from "../Utils/SettingsStorageUtils";
+import { ResolutionIntent } from "./resolution";
 
 /**
  * Camera settings are stored per device. Each camera has different
@@ -16,6 +17,7 @@ export type DesiredConstraints = Partial<
 
 const LAST_DEVICE_KEY = "lastCameraDeviceId";
 const deviceKey = (deviceId: string) => `cameraConstraints_${deviceId}`;
+const resolutionKey = (deviceId: string) => `cameraResolution_${deviceId}`;
 const LEGACY_KEY = "cameraSettings";
 
 // Keys that are never user-settable constraints
@@ -63,5 +65,19 @@ export const saveDeviceConstraints = (
   constraints: DesiredConstraints
 ) => setSetting(deviceKey(deviceId), constraints);
 
+/** The resolution/aspect choice behind the stored width/height/aspectRatio */
+export const loadResolutionIntent = async (
+  deviceId: string
+): Promise<ResolutionIntent | undefined> =>
+  (await getSetting<ResolutionIntent>(resolutionKey(deviceId))) ?? undefined;
+
+export const saveResolutionIntent = (
+  deviceId: string,
+  intent: ResolutionIntent | undefined
+) => setSetting(resolutionKey(deviceId), intent ?? null);
+
 export const clearDeviceConstraints = (deviceId: string) =>
-  setSetting(deviceKey(deviceId), {});
+  Promise.all([
+    setSetting(deviceKey(deviceId), {}),
+    setSetting(resolutionKey(deviceId), null),
+  ]);

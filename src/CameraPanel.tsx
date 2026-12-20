@@ -672,16 +672,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   };
 
   const cameraSettingsPanel = (
-    <CameraSettings
-      cameraStatus={camera.status}
-      cameraSettings={camera.settings}
-      supportedCameraCapabilities={camera.capabilities}
-      recordingStatus={props.recordingStatus}
-      pendingKeys={camera.pendingKeys}
-      applyConstraints={camera.applyConstraints}
-      resetSettings={camera.resetSettings}
-      screenOrientation={screenOrientation}
-    />
+    <CameraSettings camera={camera} recordingStatus={props.recordingStatus} />
   );
 
   const { width, height } = camera.settings;

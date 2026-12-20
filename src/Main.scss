@@ -153,45 +153,152 @@ $max-width: 760px;
     cursor: pointer;
 }
 
-// Camera settings rows: "label | control". Phones report many settings with
-// multi-word options (manual / single-shot / continuous); the old fixed 70%
-// label width plus non-shrinking buttons pushed rows past the screen edge.
-// Let a row wrap so a wide control drops below its label on narrow screens
-label:has(> .capability-label) {
+// Camera settings: one row per setting. Only the bold name is tappable (it
+// opens the editor below); the value is plain text, so touching the row while
+// scrolling never changes anything.
+.settings-list {
+    margin: -4px 0 8px;
+}
+
+.setting {
+    border-bottom: 1px solid rgba(17, 20, 24, 0.1);
+
+    &.open {
+        background: white;
+        border-radius: 3px;
+    }
+}
+
+.setting-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+}
+
+.setting-name {
+    // Big tap target without looking like a button
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 8px 12px 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: rgba(45, 114, 210, 0.15);
+
+    &.modified .setting-label {
+        font-style: italic;
+    }
+}
+
+.setting-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #2d72d2;
+    flex: none;
+}
+
+.setting-lock {
+    color: #5f6b7c;
+    flex: none;
+}
+
+.setting-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
     flex-wrap: wrap;
-    row-gap: 2px;
-}
-
-.capability-label {
-    flex: 1 1 110px;
-    min-width: 0;
-    overflow-wrap: anywhere;
+    justify-content: flex-end;
+    align-items: center;
+    column-gap: 6px;
     padding-right: 6px;
+    text-align: right;
+    color: #404854;
+    overflow-wrap: anywhere;
+    user-select: none;
 }
 
-.capability-input {
-    // Sits beside the label when there's room for ~260px, else wraps below
-    flex: 1 1 260px;
+.mismatch {
+    color: #cd4246;
+}
+
+.setting-asked {
+    font-size: 12px;
+    font-style: italic;
+}
+
+.setting-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 8px 12px;
+
+    > .bp5-button {
+        align-self: flex-start;
+    }
+}
+
+.setting-hint {
+    font-size: 12px;
+    color: #5f6b7c;
+}
+
+.setting-range {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.setting-slider {
+    flex: 1 1 auto;
     min-width: 0;
+    padding: 0 12px;
+}
+
+.setting-custom-size {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    .bp5-input-group {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+}
+
+// Segmented controls with many options: let buttons shrink instead of
+// pushing the page wider than the screen
+.setting-editor .bp5-segmented-control {
     max-width: 100%;
+    flex-wrap: wrap;
 
     .bp5-button {
         min-width: 0;
-        padding-left: 4px;
-        padding-right: 4px;
-    }
-
-    .bp5-button-text {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        padding-left: 6px;
+        padding-right: 6px;
     }
 }
 
-.capability-slider {
-    flex: 1 1 220px;
-    min-width: 0;
-    overflow: hidden;
-    padding-right: 25px;
-    padding-left: 15px;
+.settings-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 11px;
+    color: #5f6b7c;
+    margin-bottom: 8px;
+
+    > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
 }
