@@ -7,8 +7,8 @@ import "./Main.scss";
 import {
   getAllSavedImageMetadata,
   getAllSavedVideosMetadata,
-  getVideoElement,
 } from "./Utils/VideoStorageUtils";
+import { BlobImage, VideoPlayer } from "./MediaViews";
 import {
   SaveImageMetadata,
   SavedVideoMetadata,
@@ -321,10 +321,10 @@ export function Main(props: MainProps): JSX.Element {
           style={{ width: "90vw" }}
           icon={<FolderOpen />}
         >
-          {getVideoElement(videoToShow, {
-            maxHeight: "82vh",
-            backgroundColor: "black",
-          })}
+          <VideoPlayer
+            video={videoToShow}
+            style={{ maxHeight: "82vh", backgroundColor: "black" }}
+          />
         </Dialog>
       ) : null}
       {imagesToShow !== undefined ? (
@@ -360,8 +360,8 @@ export function Main(props: MainProps): JSX.Element {
               {"<"}
             </Button>
 
-            <img
-              src={imagesToShow[currentIndex].image}
+            <BlobImage
+              image={imagesToShow[currentIndex].image}
               alt={`Image ${currentIndex + 1}`}
               style={{ maxWidth: "100%", maxHeight: "80vh", margin: "0 auto" }}
             />

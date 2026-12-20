@@ -63,7 +63,6 @@ module.exports = {
   },
   resolve: {
     extensions: [".tsx", ".ts", ".js"],
-    fallback: { path: false, fs: false },
   },
   module: {
     rules: [
@@ -75,7 +74,7 @@ module.exports = {
             presets: ["@babel/preset-typescript"],
           },
         },
-        exclude: /node_modules\/(?!ts-whammy)/,
+        exclude: /node_modules/,
       },
       {
         test: /\.(sa|sc|c)ss$/,

@@ -1,4 +1,6 @@
 import localforage from "localforage";
+import { CapturedFrame } from "../Types";
+import { normalizeFrame } from "./FrameUtils";
 
 const SETTINGS_PREFIX = "settings_";
 const FRAMES_PREFIX = "frame_";
@@ -37,10 +39,10 @@ export const setSetting = async <T,>(
   );
 };
 
-// We implement some special logic for saving frames since saving the whole array each frame capture seems likely to affect performance
-// TODO: move types into their own files so we can use CapturedFrame here without creating a circular dep
-export const getSavedFrames = async () => {
-  const allStoredPromises: Promise<any | null>[] = [];
+// Frames of the in-progress recording are stored one key per frame, so each
+// capture is a single small write rather than rewriting the whole array
+export const getSavedFrames = async (): Promise<CapturedFrame[]> => {
+  const allStoredPromises: Promise<unknown | null>[] = [];
   const keys = await localforage.keys();
   const filteredKeys = keys.filter((k) => k.startsWith(FRAMES_PREFIX));
 
@@ -60,15 +62,14 @@ export const getSavedFrames = async () => {
 
   console.log("Getting saved frames", filteredKeys);
   for (let key of filteredKeys) {
-    allStoredPromises.push(localforage.getItem<any | null>(key));
+    allStoredPromises.push(localforage.getItem<unknown | null>(key));
   }
-  return await Promise.all(allStoredPromises);
+  const frames = await Promise.all(allStoredPromises);
+  return frames.filter((f) => f != null).map(normalizeFrame);
 };
 
-export const saveFrame = async (frame: any, index: number) => {
-  await localforage.setItem<any | null>(getFramesKey(String(index)), frame);
-  console.log("Frame saved ", index);
-  return;
+export const saveFrame = async (frame: CapturedFrame, index: number) => {
+  await localforage.setItem(getFramesKey(String(index)), frame);
 };
 
 export const clearFrames = async () => {

@@ -7,7 +7,8 @@ export type RecordingMode = "Timelapse" | "StopMotion" | "Solar";
 export type OutputSpec = "FPS" | "Duration";
 
 export type CapturedFrame = {
-  image: string;
+  /** Encoded still (JPEG for new captures; older saves may be WebP/PNG) */
+  image: Blob;
   type: CaptureType;
 };
 
@@ -40,6 +41,8 @@ export type Location = {
 export type CompiledVideo = {
   blob: Blob;
   previewImage: string;
+  width: number;
+  height: number;
 };
 
 export type SavedVideoMetadata = {

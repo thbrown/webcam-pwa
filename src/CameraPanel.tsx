@@ -27,10 +27,12 @@ import {
 } from "@blueprintjs/icons";
 import {
   compileVideo,
-  resizeBase64Image,
+  makeThumbnail,
   savePictures,
   saveVideo,
 } from "./Utils/VideoStorageUtils";
+import { grabFrame } from "./Utils/FrameUtils";
+import { showError, showToast } from "./Utils/Toaster";
 import { TimelapseRecordingStats } from "./Timelapse/TimelapseRecordingStats";
 import { StopMotionRecordingStats } from "./StopMotion/StopMotionRecordingStats";
 import { TimelapseControl } from "./Timelapse/TimelapseControl";
@@ -380,7 +382,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   };
 
   const getCapturedFrameObject = (
-    image: string,
+    image: Blob,
     captureQueue: CaptureTime[]
   ): CapturedFrame => {
     if (props.recordingMode === "Solar") {
@@ -427,33 +429,16 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     }
 
     if (canvasRef.current && videoRef.current) {
-      const context = canvasRef.current.getContext("2d");
-      if (context) {
-        context.drawImage(
-          videoRef.current,
-          0,
-          0,
-          canvasRef.current.width,
-          canvasRef.current.height
-        );
-
-        // const frameImageData = canvasRef.current.toDataURL("image/webp");
-        const frameImageData = await new Promise<string>((resolve) => {
-          canvasRef.current.toBlob((blob) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result as string);
-            reader.readAsDataURL(blob);
-          }, "image/webp");
-        });
-
-        const newFrame = getCapturedFrameObject(frameImageData, captureQueue);
-        props.setCapturedFrames((prevFrames) => {
-          const newFrames = [...prevFrames, newFrame];
-          console.log("Capturing frame!", newFrames.length); // Log the number of frames captured
-          return newFrames;
-        });
-        return newFrame;
+      let image: Blob;
+      try {
+        image = await grabFrame(videoRef.current, canvasRef.current);
+      } catch (e) {
+        showError("Failed to capture frame", e);
+        return;
       }
+      const newFrame = getCapturedFrameObject(image, captureQueue);
+      props.setCapturedFrames((prevFrames) => [...prevFrames, newFrame]);
+      return newFrame;
     }
   };
 
@@ -590,7 +575,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
             if (enableSavePictures) {
               await savePictures(
                 processedCaptures,
-                await resizeBase64Image(processedCaptures[0].image, 50, 41),
+                await makeThumbnail(processedCaptures[0].image),
                 props.reloadSavedMedia,
                 props.cameraSettings.width,
                 props.cameraSettings.height
@@ -601,29 +586,43 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
               outputSpec === "FPS"
                 ? outputFPS
                 : (processedCaptures.length / outputDuration) * 1000;
-            const videoBlob = await compileVideo(
+            const video = await compileVideo(
               processedCaptures.map((v) => v.image),
               calculatedFPS,
-              setVideoSaveMessage,
-              "ffmpeg"
+              setVideoSaveMessage
             );
-            if (videoBlob != null) {
-              await saveVideo(
-                videoBlob.blob,
-                videoBlob.previewImage,
-                props.recordingMode,
-                props.reloadSavedMedia,
-                props.cameraSettings.width,
-                props.cameraSettings.height
-              );
-              props.setVideoToShow(videoBlob.blob);
-            }
+            await saveVideo(
+              video.blob,
+              video.previewImage,
+              props.recordingMode,
+              props.reloadSavedMedia,
+              video.width,
+              video.height
+            );
+            props.setVideoToShow(video.blob);
           } else {
             props.setInfoDialogContent(<div>No frames were captured!</div>);
           }
         } catch (e) {
-          console.error("Error saving video", e);
-          alert(e);
+          if (!enableSavePictures && processedCaptures.length > 0) {
+            // Don't throw the recording away: keep the frames so the user can
+            // retry (Images tab -> Restore) or download them
+            try {
+              await savePictures(
+                processedCaptures,
+                await makeThumbnail(processedCaptures[0].image),
+                props.reloadSavedMedia,
+                props.cameraSettings.width,
+                props.cameraSettings.height
+              );
+            } catch (saveError) {
+              console.error("Fallback image save failed", saveError);
+            }
+          }
+          showError(
+            "Error saving video (your frames were kept in the Images tab)",
+            e
+          );
         } finally {
           props.setCapturedFrames([]);
           setSavingVideo(false);
@@ -1137,14 +1136,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
           }}
         />
       </div>
-      <canvas
-        ref={canvasRef}
-        style={{ display: "none" }}
-        width={videoRef.current ? videoRef.current.videoWidth : "100"}
-        height={
-          videoRef.current ? videoRef.current.videoHeight : "100" // TODO: this ya be zero before init, is that okay?
-        }
-      />
+      {/* Sized from the live video on each capture (see grabFrame) */}
+      <canvas ref={canvasRef} style={{ display: "none" }} />
       {savingVideo ? (
         <div>
           <div style={{ padding: "20px", textAlign: "center" }}>

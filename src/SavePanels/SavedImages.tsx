@@ -3,13 +3,12 @@ import { Button, Checkbox, Spinner } from "@blueprintjs/core";
 import { Download, Trash, Play, Media, Record, Redo } from "@blueprintjs/icons";
 import {
   deleteImages,
-  downloadVideo,
+  downloadBlob,
+  extensionForMimeType,
   getImageArray,
-  getVideoBlob,
   humanFileSize,
 } from "../Utils/VideoStorageUtils";
 import JSZip from "jszip";
-import FileSaver from "file-saver";
 import {
   CapturedFrame,
   MainPanel,
@@ -36,16 +35,16 @@ export function SavedImages(
     const zip = new JSZip();
 
     const imageZip = zip.folder("images");
-    let index = 0;
-    for (let img of images) {
-      const idx = img.image.indexOf("base64,") + "base64,".length; // or = 28 if you're sure about the prefix
-      const content = img.image.substring(idx);
-      imageZip.file(`frame${index}.webp`, content, { base64: true });
-      index++;
-    }
+    const digits = String(images.length).length;
+    images.forEach((img, index) => {
+      const ext = extensionForMimeType(img.image.type || "image/webp");
+      // Zero-padded so the frames sort correctly in file browsers / ffmpeg
+      imageZip.file(`frame${String(index).padStart(digits, "0")}.${ext}`, img.image);
+    });
 
-    const content = await zip.generateAsync({ type: "blob" });
-    FileSaver.saveAs(content, "images.zip");
+    // Images are already compressed; STORE avoids burning CPU re-compressing
+    const content = await zip.generateAsync({ type: "blob", compression: "STORE" });
+    downloadBlob(content, "images.zip");
   };
 
   const handleDelete = async (event: React.MouseEvent<HTMLButtonElement>) => {
