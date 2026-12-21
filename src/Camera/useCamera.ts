@@ -95,6 +95,47 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long a camera takes to show a settings change in the preview */
 const SETTLE_MS = 700;
 
+/**
+ * Whether the <video> shows new frames within `ms`. Uses
+ * requestVideoFrameCallback where available; otherwise (or if that stays
+ * silent, e.g. the preview is scrolled off screen) compares two snapshots,
+ * since a live sensor always has some noise.
+ */
+const framesArriving = async (video: HTMLVideoElement, ms: number) => {
+  const v = video as HTMLVideoElement & {
+    requestVideoFrameCallback?: (cb: () => void) => number;
+    cancelVideoFrameCallback?: (id: number) => void;
+  };
+  if (v.requestVideoFrameCallback) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const id = v.requestVideoFrameCallback!(() => resolve(true));
+      setTimeout(() => {
+        v.cancelVideoFrameCallback?.(id);
+        resolve(false);
+      }, ms);
+    });
+    if (ok) return true;
+  }
+  const a = snapshot(video);
+  await sleep(v.requestVideoFrameCallback ? 300 : ms);
+  const b = snapshot(video);
+  if (!a || !b) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true;
+  return false;
+};
+
+let snapCanvas: HTMLCanvasElement | undefined;
+const snapshot = (video: HTMLVideoElement) => {
+  if (!video.videoWidth) return undefined;
+  snapCanvas ??= document.createElement("canvas");
+  snapCanvas.width = 64;
+  snapCanvas.height = 48;
+  const ctx = snapCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return undefined;
+  ctx.drawImage(video, 0, 0, 64, 48);
+  return ctx.getImageData(0, 0, 64, 48).data;
+};
+
 export type LockResult = {
   /** Mode keys locked to match the auto picture */
   locked: string[];
@@ -177,6 +218,8 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     desired: {},
     lockedKeys: [],
   });
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   /** Keys with an applyConstraints call in flight (for spinners) */
   const [pendingKeys, setPendingKeys] = useState<string[]>([]);
@@ -785,20 +828,59 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     };
   }, [open]);
 
-  // Recover when the camera was taken away while the app was in background
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState !== "visible" || suspendedRef.current) return;
-      const track = trackRef.current;
-      if (state.status === "idle" && state.permission === "granted" && !track) {
-        open(deviceIdRef.current);
-      } else if (track && track.readyState === "ended") {
+  /**
+   * Recover a frozen preview. After the app has been in the background the
+   * track can stay "live" while delivering nothing (muted, or the <video>
+   * paused by the OS), so checking readyState alone wasn't enough; only a
+   * full re-open (e.g. "Reset all settings") brought it back.
+   */
+  const checkingRef = useRef(false);
+  const ensureAlive = useCallback(async (reason: string) => {
+    if (checkingRef.current || suspendedRef.current) return;
+    if (document.visibilityState !== "visible") return;
+    const track = trackRef.current;
+    const video = videoRef.current;
+    if (!track) {
+      if (stateRef.current.permission === "granted" && stateRef.current.status === "idle") {
         open(deviceIdRef.current);
       }
-    };
+      return;
+    }
+    if (stateRef.current.status !== "initialized") return;
+    checkingRef.current = true;
+    try {
+      if (track.readyState === "ended" || !video) {
+        console.warn(`Camera ended (${reason}); re-opening`);
+        await open(deviceIdRef.current);
+        return;
+      }
+      if (video.paused) await video.play().catch(() => {});
+      if (await framesArriving(video, 2500)) return;
+      // Re-check: the track may have been re-opened meanwhile
+      if (trackRef.current !== track || suspendedRef.current) return;
+      console.warn(`Camera preview frozen (${reason}); re-opening`);
+      await open(deviceIdRef.current);
+    } finally {
+      checkingRef.current = false;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const onVisible = () => ensureAlive("visible");
+    const onPageShow = () => ensureAlive("pageshow");
+    const onFocus = () => ensureAlive("focus");
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [open, state.status, state.permission]);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onFocus);
+    // Watchdog while in use (cheap: waits for one video frame)
+    const timer = setInterval(() => ensureAlive("watchdog"), 10000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onFocus);
+      clearInterval(timer);
+    };
+  }, [ensureAlive]);
 
   useEffect(() => {
     navigator.mediaDevices?.addEventListener?.("devicechange", refreshDevices);
