@@ -78,3 +78,38 @@ export const measureAverage = async (
   const avg = (k: keyof FrameStats) => all.reduce((a, s) => a + s[k], 0) / all.length;
   return { luma: avg("luma"), redBlue: avg("redBlue"), sharpness: avg("sharpness") };
 };
+
+/**
+ * After a settings change: wait until the preview stops changing, then
+ * return its stats. Cameras take a few frames to apply a change, so we wait
+ * at least MIN_MS, then until two readings ~100 ms apart agree (MAX_MS cap).
+ * Usually ~300-400 ms instead of a fixed worst-case wait.
+ */
+const MIN_MS = 250;
+const MAX_MS = 1200;
+const close = (a: FrameStats, b: FrameStats) =>
+  Math.abs(a.luma - b.luma) <= Math.max(1, a.luma * 0.02) &&
+  Math.abs(Math.log(a.redBlue / b.redBlue)) <= 0.015 &&
+  Math.abs(a.sharpness - b.sharpness) <= Math.max(a.sharpness, b.sharpness) * 0.15;
+
+export const settledStats = async (
+  video: HTMLVideoElement
+): Promise<FrameStats | undefined> => {
+  const start = performance.now();
+  await sleep(MIN_MS - 100);
+  let prev = measureFrame(video);
+  while (performance.now() - start < MAX_MS) {
+    await sleep(100);
+    const next = measureFrame(video);
+    if (!next) return prev;
+    if (prev && close(prev, next)) {
+      return {
+        luma: (prev.luma + next.luma) / 2,
+        redBlue: (prev.redBlue + next.redBlue) / 2,
+        sharpness: (prev.sharpness + next.sharpness) / 2,
+      };
+    }
+    prev = next;
+  }
+  return prev;
+};

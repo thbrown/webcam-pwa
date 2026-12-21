@@ -426,12 +426,20 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
     // Delay the first capture a tick so the start button stays responsive
     setTimeout(async () => {
       if (runId !== runIdRef.current) return;
-      // Fix exposure/focus/white balance at their current auto values so the
-      // timelapse doesn't flicker; also makes low-power wake-ups instant
-      if (lockDuringTimelapse) {
+      // First frame right away, on auto: that's the look the lock matches
+      await timedCapture();
+      // Then fix exposure/focus/white balance so the timelapse doesn't
+      // flicker (also makes low-power wake-ups instant). Later frames wait
+      // for this; with anchored scheduling at worst a slot is skipped.
+      if (lockDuringTimelapse && runId === runIdRef.current) {
         setStatusMessage("lock", "Locking exposure, focus & white balance…");
         const { failed } = await camera.lockAutoSettings();
         setStatusMessage("lock", undefined);
+        if (runId !== runIdRef.current) {
+          // Stopped while calibrating: don't leave the camera locked
+          await camera.unlockAutoSettings();
+          return;
+        }
         if (failed.length > 0) {
           const names: Record<string, string> = {
             exposureMode: "exposure",
@@ -444,13 +452,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
             "warning"
           );
         }
-        if (runId !== runIdRef.current) {
-          // Stopped while calibrating: don't leave the camera locked
-          await camera.unlockAutoSettings();
-          return;
-        }
       }
-      await timedCapture();
       scheduleNext();
     }, 1);
   };

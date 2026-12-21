@@ -12,7 +12,7 @@ import {
   setLastDeviceId,
 } from "./cameraSettingsStore";
 import { intentToConstraints, ResolutionIntent } from "./resolution";
-import { FrameStats, measureAverage } from "./frameStats";
+import { FrameStats, measureAverage, settledStats } from "./frameStats";
 
 /**
  * Settings that must be applied together (and in this order: later groups win).
@@ -92,8 +92,6 @@ const isRange = (v: any): v is { min: number; max: number; step?: number } =>
 const clamp = (v: number, min: number, max: number) =>
   Math.min(Math.max(v, min), max);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** How long a camera takes to show a settings change in the preview */
-const SETTLE_MS = 700;
 
 /**
  * Whether the <video> shows new frames within `ms`. Uses
@@ -624,26 +622,26 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     const current = track.getSettings() as Record<string, any>;
     const desired = desiredRef.current as Record<string, unknown>;
     const overrides: Record<string, unknown> = {};
+    const t0 = performance.now();
 
     const lockable = (mode: string, value: string) =>
       Array.isArray(caps[mode]) &&
       caps[mode].includes("manual") &&
       current[mode] !== "manual" &&
       isRange(caps[value]);
+    const doExposure = lockable("exposureMode", "exposureTime");
+    const doWhite = lockable("whiteBalanceMode", "colorTemperature");
+    const doFocus = lockable("focusMode", "focusDistance");
+    if (!doExposure && !doWhite && !doFocus) return result;
 
-    const base = await measureAverage(video);
+    const base = await measureAverage(video, 2);
     if (!base) return result;
 
-    const publish = () => {
-      overridesRef.current = { ...overrides } as DesiredConstraints;
-      setState((s) => ({ ...s, lockedKeys: Object.keys(overrides) }));
-    };
-    /** Apply, wait for the camera to catch up, measure the preview */
+    /** Apply, wait until the preview reflects it, measure */
     const tryValues = async (patch: Record<string, unknown>) => {
       Object.assign(overrides, patch);
       await enqueue(() => applyToTrack(patch as DesiredConstraints));
-      await sleep(SETTLE_MS);
-      return measureAverage(video);
+      return settledStats(video);
     };
     const giveUp = async (mode: string, keys: string[]) => {
       keys.forEach((k) => delete overrides[k]);
@@ -656,19 +654,18 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     const search = async (
       key: string,
       start: number,
+      startErr: number,
       step: number,
       range: { min: number; max: number },
       error: (s: FrameStats) => number,
-      good: number,
-      extra: Record<string, unknown> = {}
+      good: number
     ) => {
       let best = start;
-      const first = await tryValues({ ...extra, [key]: start });
-      let bestErr = first ? error(first) : Infinity;
+      let bestErr = startErr;
       let last = start;
-      for (let round = 0; round < 3 && bestErr > good; round++, step /= 2) {
+      for (let round = 0; round < 2 && bestErr > good; round++, step /= 2) {
         for (const v of [best - step, best + step]) {
-          if (v < range.min || v > range.max) continue;
+          if (v < range.min || v > range.max || bestErr <= good) continue;
           const st = await tryValues({ [key]: v });
           last = v;
           const e = st ? error(st) : Infinity;
@@ -682,27 +679,45 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
       return bestErr;
     };
 
-    // Exposure: match brightness by scaling exposure time, then ISO when
-    // the time hits its limit (it can't exceed one frame)
-    if (lockable("exposureMode", "exposureTime")) {
-      const tCaps = caps.exposureTime;
-      const isoCaps = isRange(caps.iso) ? caps.iso : undefined;
-      const frameTime = current.frameRate ? 10000 / current.frameRate : tCaps.max;
-      const tMax = Math.min(tCaps.max, frameTime);
-      let t = clamp(isNumber(current.exposureTime) ? current.exposureTime : tMax / 2, tCaps.min, tMax);
-      let iso = isoCaps
-        ? clamp(isNumber(current.iso) ? current.iso : isoCaps.min, isoCaps.min, isoCaps.max)
-        : undefined;
-      let ratio = Infinity;
-      for (let i = 0; i < 6; i++) {
-        const st = await tryValues({
-          exposureMode: "manual",
-          exposureTime: t,
-          ...(iso !== undefined ? { iso } : {}),
-        });
-        if (!st) break;
-        ratio = (base.luma + 1) / (st.luma + 1);
-        if (Math.abs(Math.log(ratio)) < 0.06) break;
+    const lumaErr = (st: FrameStats) => Math.abs(Math.log((base.luma + 1) / (st.luma + 1)));
+    const colorErr = (st: FrameStats) => Math.abs(Math.log(st.redBlue / base.redBlue));
+    const focusTarget = base.sharpness * 0.85;
+    const focusErr = (st: FrameStats) =>
+      Math.max(0, focusTarget - st.sharpness) / (focusTarget || 1);
+
+    // 1) Lock everything at the reported values in one go. Cameras that
+    // report accurate values are done after this single check.
+    const tCaps = caps.exposureTime;
+    const isoCaps = isRange(caps.iso) ? caps.iso : undefined;
+    const tMax = doExposure
+      ? Math.min(tCaps.max, current.frameRate ? 10000 / current.frameRate : tCaps.max)
+      : 0;
+    let t = doExposure
+      ? clamp(isNumber(current.exposureTime) ? current.exposureTime : tMax / 2, tCaps.min, tMax)
+      : 0;
+    let iso = isoCaps
+      ? clamp(isNumber(current.iso) ? current.iso : isoCaps.min, isoCaps.min, isoCaps.max)
+      : undefined;
+    const wb = doWhite
+      ? clamp(isNumber(current.colorTemperature) ? current.colorTemperature : 5000, caps.colorTemperature.min, caps.colorTemperature.max)
+      : 0;
+    const fd = doFocus
+      ? clamp(isNumber(current.focusDistance) ? current.focusDistance : (caps.focusDistance.min + caps.focusDistance.max) / 2, caps.focusDistance.min, caps.focusDistance.max)
+      : 0;
+    let st = await tryValues({
+      ...(doExposure
+        ? { exposureMode: "manual", exposureTime: t, ...(iso !== undefined ? { iso } : {}) }
+        : {}),
+      ...(doWhite ? { whiteBalanceMode: "manual", colorTemperature: wb } : {}),
+      ...(doFocus ? { focusMode: "manual", focusDistance: fd } : {}),
+    });
+    if (!st) return result;
+    let steps = 1;
+
+    // 2) Exposure: scale exposure time, then ISO once time hits one frame
+    if (doExposure) {
+      for (let i = 0; i < 5 && lumaErr(st) >= 0.06; i++) {
+        const ratio = (base.luma + 1) / (st.luma + 1);
         // Output is gamma-encoded: light needed grows ~ratio^2.2
         const want = t * clamp(Math.pow(ratio, 2.2), 1 / 8, 8);
         const [prevT, prevIso] = [t, iso];
@@ -717,52 +732,43 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
         }
         // At the camera's limits: nothing left to try
         if (Math.abs(t - prevT) < 0.5 && (iso ?? 0) === (prevIso ?? 0)) break;
+        const next = await tryValues({ exposureTime: t, ...(iso !== undefined ? { iso } : {}) });
+        steps++;
+        if (!next) break;
+        st = next;
       }
-      if (Math.abs(Math.log(ratio)) < 0.2) result.locked.push("exposureMode");
+      if (lumaErr(st) < 0.2) result.locked.push("exposureMode");
       else await giveUp("exposureMode", ["exposureMode", "exposureTime", "iso"]);
     }
 
-    // White balance: match the red/blue balance
-    if (lockable("whiteBalanceMode", "colorTemperature")) {
+    // 3) White balance and focus: search only if the first check was off
+    if (doWhite) {
       const k = caps.colorTemperature;
-      const start = clamp(isNumber(current.colorTemperature) ? current.colorTemperature : 5000, k.min, k.max);
-      const err = await search(
-        "colorTemperature",
-        start,
-        Math.max(k.step ?? 0, 800),
-        k,
-        (st) => Math.abs(Math.log(st.redBlue / base.redBlue)),
-        0.03,
-        { whiteBalanceMode: "manual" }
-      );
+      const err =
+        colorErr(st) <= 0.04
+          ? colorErr(st)
+          : await search("colorTemperature", wb, colorErr(st), Math.max(k.step ?? 0, 800), k, colorErr, 0.04);
       if (err < 0.1) result.locked.push("whiteBalanceMode");
       else await giveUp("whiteBalanceMode", ["whiteBalanceMode", "colorTemperature"]);
     }
-
-    // Focus: stay at least about as sharp as autofocus was
-    if (lockable("focusMode", "focusDistance")) {
+    if (doFocus) {
       const f = caps.focusDistance;
-      const start = clamp(isNumber(current.focusDistance) ? current.focusDistance : (f.min + f.max) / 2, f.min, f.max);
-      const target = base.sharpness * 0.85;
-      // Error: how far below autofocus sharpness we are (0 when as sharp)
-      const err = await search(
-        "focusDistance",
-        start,
-        (f.max - f.min) / 4,
-        f,
-        (st) => Math.max(0, target - st.sharpness) / (target || 1),
-        0,
-        { focusMode: "manual" }
-      );
+      const err =
+        focusErr(st) === 0
+          ? 0
+          : await search("focusDistance", fd, focusErr(st), (f.max - f.min) / 4, f, focusErr, 0);
       if (err < 0.3) result.locked.push("focusMode");
       else await giveUp("focusMode", ["focusMode", "focusDistance"]);
     }
 
-    publish();
+    overridesRef.current = { ...overrides } as DesiredConstraints;
+    setState((s) => ({ ...s, lockedKeys: Object.keys(overrides) }));
     refreshSettings();
-    if (result.locked.length || result.failed.length) {
-      console.log("Camera lock", result, overrides);
-    }
+    console.log(
+      `Camera lock in ${Math.round(performance.now() - t0)} ms, ${steps}+ steps`,
+      result,
+      overrides
+    );
     return result;
   }, [refreshSettings]);
 
