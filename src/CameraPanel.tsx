@@ -18,6 +18,7 @@ import {
   MobileVideo,
   Flash,
   Moon,
+  Lock,
 } from "@blueprintjs/icons";
 import {
   compileVideo,
@@ -31,7 +32,12 @@ import { checkStorageSpace, ensurePersistentStorage } from "./Utils/StorageUtils
 import { ScreenOffOverlay } from "./ScreenOffOverlay";
 
 /** Low power mode only kicks in when frames are at least this far apart */
-export const LOW_POWER_MIN_INTERVAL_MS = 30_000;
+export const LOCK_NAMES: Record<string, string> = {
+  exposureMode: "exposure",
+  focusMode: "focus",
+  whiteBalanceMode: "white balance",
+};
+const LOW_POWER_MIN_INTERVAL_MS = 30_000;
 /** How long before a capture the camera is turned back on in low power mode */
 const WARMUP_MS = 4_000;
 import { showError, showToast } from "./Utils/Toaster";
@@ -122,6 +128,18 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   const [savingVideo, setSavingVideo] = useState<boolean>(false);
   const [videoSaveMessage, setVideoSaveMessage] = useState<string>("");
+  /** Timelapse lock progress, shown over the preview */
+  const [lockPhase, setLockPhase] = useState<
+    { kind: "locking" } | { kind: "done"; failed: string[] } | undefined
+  >();
+  const lockPhaseTimer = useRef<ReturnType<typeof setTimeout>>();
+  const showLockPhase = (phase: typeof lockPhase, hideAfterMs?: number) => {
+    clearTimeout(lockPhaseTimer.current);
+    setLockPhase(phase);
+    if (hideAfterMs) {
+      lockPhaseTimer.current = setTimeout(() => setLockPhase(undefined), hideAfterMs);
+    }
+  };
   const [statusMessages, setStatusMessages] = useState<{
     [key: string]: string;
   }>({});
@@ -337,6 +355,7 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   /** Undo recording-only camera changes (low power, locked exposure) */
   const restoreCamera = () => {
+    showLockPhase(undefined);
     lowPowerActiveRef.current = false;
     camera.resume();
     camera.unlockAutoSettings();
@@ -432,25 +451,19 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       // flicker (also makes low-power wake-ups instant). Later frames wait
       // for this; with anchored scheduling at worst a slot is skipped.
       if (lockDuringTimelapse && runId === runIdRef.current) {
-        setStatusMessage("lock", "Locking exposure, focus & white balance…");
-        const { failed } = await camera.lockAutoSettings();
-        setStatusMessage("lock", undefined);
+        showLockPhase({ kind: "locking" });
+        const { locked, failed } = await camera.lockAutoSettings();
         if (runId !== runIdRef.current) {
           // Stopped while calibrating: don't leave the camera locked
+          showLockPhase(undefined);
           await camera.unlockAutoSettings();
           return;
         }
-        if (failed.length > 0) {
-          const names: Record<string, string> = {
-            exposureMode: "exposure",
-            focusMode: "focus",
-            whiteBalanceMode: "white balance",
-          };
-          showToast(
-            `Couldn't lock ${failed.map((k) => names[k] ?? k).join(" & ")} ` +
-              "without changing the picture, so it stays on auto.",
-            "warning"
-          );
+        if (locked.length === 0 && failed.length === 0) {
+          // Nothing lockable on this camera
+          showLockPhase(undefined);
+        } else {
+          showLockPhase({ kind: "done", failed }, failed.length ? 5000 : 2000);
         }
       }
       scheduleNext();
@@ -784,6 +797,42 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
               <Spinner size={16} />
             )}
             {camera.muted ? " - camera paused by device" : null}
+            {camera.lockedKeys.length > 0 ? (
+              <Lock size={12} className="badge-lock" title="Exposure/focus/white balance locked" />
+            ) : null}
+          </div>
+        ) : null}
+        {lockPhase ? (
+          <div
+            className={
+              "lock-indicator" +
+              (lockPhase.kind === "done" && lockPhase.failed.length ? " warn" : "")
+            }
+            role="status"
+            aria-live="polite"
+          >
+            {lockPhase.kind === "locking" ? (
+              <>
+                <Spinner size={14} />
+                <span>Locking exposure, focus &amp; white balance…</span>
+              </>
+            ) : lockPhase.failed.length === 0 ? (
+              <>
+                <Lock size={14} />
+                <span>Locked</span>
+              </>
+            ) : (
+              <>
+                <Lock size={14} />
+                <span>
+                  {lockPhase.failed
+                    .map((k) => LOCK_NAMES[k] ?? k)
+                    .join(" & ")
+                    .replace(/^./, (c) => c.toUpperCase())}{" "}
+                  left on auto (couldn't match the picture)
+                </span>
+              </>
+            )}
           </div>
         ) : null}
         <video

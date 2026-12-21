@@ -744,11 +744,33 @@ export const useCamera = (videoRef: React.RefObject<HTMLVideoElement>) => {
     // 3) White balance and focus: search only if the first check was off
     if (doWhite) {
       const k = caps.colorTemperature;
-      const err =
-        colorErr(st) <= 0.04
-          ? colorErr(st)
-          : await search("colorTemperature", wb, colorErr(st), Math.max(k.step ?? 0, 800), k, colorErr, 0.04);
-      if (err < 0.1) result.locked.push("whiteBalanceMode");
+      const tol = 0.04;
+      // Colour responds roughly linearly to mireds (1e6 / kelvin), so after
+      // one probe a secant step lands close to the match, across the whole
+      // range (the old ±1200 K search could fall short of a stale value)
+      const mired = (kelvin: number) => 1e6 / kelvin;
+      const signed = (s: FrameStats) => Math.log(s.redBlue / base.redBlue);
+      let k1 = wb;
+      let e1 = signed(st);
+      let best = { k: k1, err: Math.abs(e1) };
+      // Too red: tell the camera the light is warmer (lower K), and v.v.
+      let k2 = clamp(k1 + (e1 > 0 ? -800 : 800), k.min, k.max);
+      for (let i = 0; i < 4 && best.err > tol && k2 !== k1; i++) {
+        const next = await tryValues({ colorTemperature: k2 });
+        steps++;
+        if (!next) break;
+        const e2 = signed(next);
+        if (Math.abs(e2) < best.err) best = { k: k2, err: Math.abs(e2) };
+        const slope = (e2 - e1) / (mired(k2) - mired(k1));
+        if (!isFinite(slope) || Math.abs(slope) < 1e-6) break; // ignored
+        const kNext = clamp(1e6 / (mired(k2) - e2 / slope), k.min, k.max);
+        [k1, e1, k2] = [k2, e2, Math.round(kNext / (k.step || 1)) * (k.step || 1)];
+      }
+      if (overrides.colorTemperature !== best.k) {
+        const s2 = await tryValues({ colorTemperature: best.k });
+        if (s2) best.err = Math.abs(signed(s2));
+      }
+      if (best.err < 0.1) result.locked.push("whiteBalanceMode");
       else await giveUp("whiteBalanceMode", ["whiteBalanceMode", "colorTemperature"]);
     }
     if (doFocus) {
