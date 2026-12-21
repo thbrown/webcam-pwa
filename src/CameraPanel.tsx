@@ -34,7 +34,7 @@ import { ScreenOffOverlay } from "./ScreenOffOverlay";
 export const LOW_POWER_MIN_INTERVAL_MS = 30_000;
 /** How long before a capture the camera is turned back on in low power mode */
 const WARMUP_MS = 4_000;
-import { showError } from "./Utils/Toaster";
+import { showError, showToast } from "./Utils/Toaster";
 import { TimelapseRecordingStats } from "./Timelapse/TimelapseRecordingStats";
 import { StopMotionRecordingStats } from "./StopMotion/StopMotionRecordingStats";
 import { TimelapseControl } from "./Timelapse/TimelapseControl";
@@ -429,7 +429,26 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       // Fix exposure/focus/white balance at their current auto values so the
       // timelapse doesn't flicker; also makes low-power wake-ups instant
       if (lockDuringTimelapse) {
-        await camera.lockAutoSettings();
+        setStatusMessage("lock", "Locking exposure, focus & white balance…");
+        const { failed } = await camera.lockAutoSettings();
+        setStatusMessage("lock", undefined);
+        if (failed.length > 0) {
+          const names: Record<string, string> = {
+            exposureMode: "exposure",
+            focusMode: "focus",
+            whiteBalanceMode: "white balance",
+          };
+          showToast(
+            `Couldn't lock ${failed.map((k) => names[k] ?? k).join(" & ")} ` +
+              "without changing the picture, so it stays on auto.",
+            "warning"
+          );
+        }
+        if (runId !== runIdRef.current) {
+          // Stopped while calibrating: don't leave the camera locked
+          await camera.unlockAutoSettings();
+          return;
+        }
       }
       await timedCapture();
       scheduleNext();

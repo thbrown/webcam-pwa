@@ -78,6 +78,7 @@ const LABELS: Record<string, string> = {
   exposureCompensation: "Exposure compensation",
   backgroundBlur: "Background blur",
   colorTemperature: "Color temperature",
+  iso: "ISO",
 };
 
 const humanize = (key: string) =>
