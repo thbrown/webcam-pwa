@@ -52,6 +52,11 @@ const CANDIDATES: Candidate[] = [
 // step down through these heights (of the shorter side).
 const FALLBACK_SHORT_SIDES = [2160, 1440, 1080, 720, 480];
 
+// Screens show at most ~60 fps; frames beyond that are never seen, but a
+// phone still has to decode them (1,200 fps of 4K stutters badly). Above this
+// rate frames are evenly skipped so the video keeps its requested length.
+export const MAX_OUTPUT_FPS = 60;
+
 const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
 
 export const isVideoEncodingSupported = (): boolean =>
@@ -124,7 +129,12 @@ export const encodeFrames = async (
     first.height
   );
   first.close();
-  console.log(`Encoding ${frames.length} frames as ${codec} ${width}x${height} @ ${fps}fps`);
+  const outFps = Math.min(fps, MAX_OUTPUT_FPS);
+  const step = fps / outFps; // source frames per output frame (>= 1)
+  const outCount = Math.max(1, Math.floor(frames.length / step));
+  console.log(
+    `Encoding ${outCount} of ${frames.length} frames as ${codec} ${width}x${height} @ ${outFps}fps`
+  );
 
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d") as
@@ -139,11 +149,11 @@ export const encodeFrames = async (
   await output.start();
 
   try {
-    const frameDuration = 1 / fps;
-    for (let i = 0; i < frames.length; i++) {
+    const frameDuration = 1 / outFps;
+    for (let i = 0; i < outCount; i++) {
       let bitmap: ImageBitmap;
       try {
-        bitmap = await createImageBitmap(frames[i]);
+        bitmap = await createImageBitmap(frames[Math.floor(i * step)]);
       } catch (e) {
         // A corrupt frame shouldn't sink the whole video; hold the last frame
         console.warn("Skipping undecodable frame", i, e);
@@ -170,7 +180,7 @@ export const encodeFrames = async (
 
       // Awaiting respects encoder backpressure, keeping memory flat
       await source.add(i * frameDuration, frameDuration);
-      onProgress(i + 1, frames.length);
+      onProgress(i + 1, outCount);
     }
     await output.finalize();
   } catch (e) {

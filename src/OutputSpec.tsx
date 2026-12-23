@@ -114,7 +114,7 @@ export function OutputSpecProps(props: OutputSpecProps): JSX.Element {
               <div className="setting-hint">
                 {byFps
                   ? "Each captured frame plays for 1/fps of a second, so the video gets longer as you capture more."
-                  : "The video is always this long; frames are spread evenly across it."}
+                  : "The video is always this long; frames are spread evenly across it. It plays at up to 60 fps, so if you capture more frames than that, some are skipped."}
               </div>
               {playbackModified ? (
                 <Button
