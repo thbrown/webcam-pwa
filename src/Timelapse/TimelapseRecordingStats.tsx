@@ -2,12 +2,15 @@ import React from "react";
 
 import humanizeDuration from "humanize-duration";
 import { OutputSpec, RecordingMode, RecordingStatus } from "../Types";
+import { formatInterval } from "./TimelapseParameters";
 
 interface TimelapseRecordingStatsProps {
   mode: RecordingMode;
   framesCaptured: number;
   outputFPS: number;
   timelapseInterval: number;
+  /** Auto interval: timelapseInterval is the current (growing) gap */
+  auto?: boolean;
   outputDuration: number;
   outputSpec: OutputSpec;
   recordingStatus: RecordingStatus;
@@ -57,6 +60,10 @@ export function TimelapseRecordingStats(
           {Math.round((props.framesCaptured / props.outputDuration) * 1000)}
         </div>
       )}
+      <div>
+        <b>Time Between Frames:</b> {formatInterval(props.timelapseInterval)}
+        {props.auto ? " (auto)" : ""}
+      </div>
       <div>
         <b>Elapsed Time:</b>{" "}
         {humanizeDuration(props.framesCaptured * props.timelapseInterval, {

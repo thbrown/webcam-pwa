@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { Button, InputGroup, SegmentedControl } from "@blueprintjs/core";
+import React, { useState } from "react";
+import { Button, SegmentedControl } from "@blueprintjs/core";
 import { ChevronDown, ChevronRight, Undo } from "@blueprintjs/icons";
 
 import { OutputSpec } from "./Types";
-import { SettingRow } from "./SettingRow";
+import { NumberField, SettingRow } from "./SettingRow";
+import { MAX_SPEEDUP } from "./Timelapse/pacing";
 
 interface OutputSpecProps {
   outputFPS: number;
@@ -14,40 +15,15 @@ interface OutputSpecProps {
   setOutputSpec: (spec: OutputSpec) => void;
   enableSavePictures: boolean;
   setEnableSavePictures: (value: boolean) => void;
+  /** Timelapse only: speed through stretches where little happens */
+  smartPacing?: boolean;
+  setSmartPacing?: (value: boolean) => void;
 }
 
 const DEFAULT_FPS = 30;
 const DEFAULT_DURATION_MS = 1000;
 
 const round = (v: number) => Math.round(v * 100) / 100;
-
-/** Number field that keeps what's being typed; reports valid values (> 0) */
-const NumberField = (props: {
-  value: number;
-  unit: string;
-  onChange: (v: number) => void;
-}) => {
-  const [draft, setDraft] = useState(String(props.value));
-  useEffect(() => {
-    if (Number(draft) !== props.value) setDraft(String(props.value));
-    // Only follow outside changes, not our own keystrokes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.value]);
-  return (
-    <InputGroup
-      type="number"
-      inputMode="decimal"
-      value={draft}
-      rightElement={<span className="input-unit">{props.unit}</span>}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const v = Number(e.target.value);
-        if (e.target.value !== "" && isFinite(v) && v > 0) props.onChange(v);
-      }}
-      onBlur={() => setDraft(String(props.value))}
-    />
-  );
-};
 
 /** Output options, in the same row/editor style as the camera settings */
 export function OutputSpecProps(props: OutputSpecProps): JSX.Element {
@@ -131,6 +107,30 @@ export function OutputSpecProps(props: OutputSpecProps): JSX.Element {
                 </Button>
               ) : null}
             </SettingRow>
+            {props.setSmartPacing ? (
+              <SettingRow
+                label="Pacing"
+                value={props.smartPacing ? "Smart" : "Even"}
+                open={openId === "pacing"}
+                onToggle={() => toggle("pacing")}
+                modified={props.smartPacing}
+              >
+                <SegmentedControl
+                  fill
+                  options={[
+                    { label: "Even", value: "even" },
+                    { label: "Smart", value: "smart" },
+                  ]}
+                  value={props.smartPacing ? "smart" : "even"}
+                  onValueChange={(v) => props.setSmartPacing?.(v === "smart")}
+                />
+                <div className="setting-hint">
+                  {props.smartPacing
+                    ? `Speeds through stretches where little changes (up to ${MAX_SPEEDUP}× faster) and plays busy moments frame by frame, so the video comes out shorter. All frames are still kept in Images.`
+                    : "Every frame plays for the same time."}
+                </div>
+              </SettingRow>
+            ) : null}
             <SettingRow
               label="Save images"
               value={props.enableSavePictures ? "On" : "Off"}

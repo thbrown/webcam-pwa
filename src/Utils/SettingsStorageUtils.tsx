@@ -66,11 +66,62 @@ export const getSavedFrames = async (): Promise<CapturedFrame[]> => {
   return frames.filter((f) => f != null).map(normalizeFrame);
 };
 
-export const saveFrame = async (frame: CapturedFrame, index: number) => {
-  await localforage.setItem(getFramesKey(String(index)), frame);
+/**
+ * Frame writes and deletes run one at a time, in call order: otherwise a
+ * frame's save can land after the delete that thinned it, bringing it back.
+ */
+let frameQueue: Promise<unknown> = Promise.resolve();
+const queued = <T,>(task: () => Promise<T>): Promise<T> => {
+  const run = frameQueue.then(task, task);
+  frameQueue = run.catch(() => {});
+  return run;
 };
 
-export const clearFrames = async () => {
+export const saveFrame = (frame: CapturedFrame, index: number) =>
+  queued(async () => {
+    await localforage.setItem(getFramesKey(String(frame.seq ?? index)), frame);
+  });
+
+/**
+ * Drop some frames of the in-progress recording (auto interval thinning).
+ * Frames keyed by index (saved before seq existed) can't be removed one by
+ * one, so then the whole set is rewritten.
+ */
+export const removeFrames = (dropped: CapturedFrame[], kept: CapturedFrame[]) =>
+  queued(async () => {
+    if (dropped.every((f) => f.seq !== undefined)) {
+      await Promise.all(
+        dropped.map((f) => localforage.removeItem(getFramesKey(String(f.seq))))
+      );
+      return;
+    }
+    // Only touch the index-keyed (legacy) frames: frames with a seq keep
+    // their keys
+    const keys = await localforage.keys();
+    await Promise.all(
+      keys
+        .filter((k) => k.startsWith(FRAMES_PREFIX))
+        .filter((k) => Number(k.slice(FRAMES_PREFIX.length)) < SEQ_START)
+        .map((k) => localforage.removeItem(k))
+    );
+    const legacy = kept.filter((f) => f.seq === undefined);
+    for (let i = 0; i < legacy.length; i++) {
+      await localforage.setItem(getFramesKey(String(i)), legacy[i]);
+    }
+  });
+
+/**
+ * Frame seqs are capture times (ms since 1970), far above any legacy index,
+ * so they sort after them and never collide.
+ */
+const SEQ_START = 1e12;
+export const nextFrameSeq = (() => {
+  let last = 0;
+  return () => (last = Math.max(Date.now(), last + 1));
+})();
+
+export const clearFrames = () => queued(clearFramesNow);
+const clearFramesNow = async () => {
   const allStoredPromises: Promise<void>[] = [];
   const keys = await localforage.keys();
   for (let key of keys) {

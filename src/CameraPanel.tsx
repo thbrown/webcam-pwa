@@ -63,7 +63,16 @@ import {
   saveFrame,
   clearFrames,
   updateSetting,
+  removeFrames,
+  nextFrameSeq,
 } from "./Utils/SettingsStorageUtils";
+import {
+  AUTO_MAX_FRAMES,
+  AUTO_START_INTERVAL_MS,
+  frameSignature,
+  pacedIndices,
+  signatureFromBlob,
+} from "./Timelapse/pacing";
 import {
   OutputSpec,
   RecordingStatus,
@@ -158,6 +167,16 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
   // Timelapse State
   const [timelapseInterval, setTimelapseInterval] = useState<number>(1000);
+  /** Auto: the interval grows as the recording runs (see Timelapse/pacing) */
+  const [timelapseAuto, setTimelapseAuto] = useState<boolean>(true);
+  const [autoInterval, setAutoInterval] = useState<number>(AUTO_START_INTERVAL_MS);
+  /** Read by the running capture chain, which outlives renders */
+  const autoIntervalRef = useRef(AUTO_START_INTERVAL_MS);
+  const updateAutoInterval = (ms: number) => {
+    autoIntervalRef.current = ms;
+    setAutoInterval(ms);
+  };
+  const [smartPacing, setSmartPacing] = useState<boolean>(false);
 
   // Solar State
   const [captureTimes, setCaptureTimes] = useState<string[]>([]);
@@ -178,6 +197,9 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   usePersistOnChange(outputDuration, "outputDuration", props.initializing);
   usePersistOnChange(lockDuringTimelapse, "lockDuringTimelapse", props.initializing);
   usePersistOnChange(lowPowerMode, "lowPowerMode", props.initializing);
+  usePersistOnChange(timelapseAuto, "timelapseAuto", props.initializing);
+  usePersistOnChange(autoInterval, "timelapseAutoInterval", props.initializing);
+  usePersistOnChange(smartPacing, "smartPacing", props.initializing);
 
   // Keep the screen (and with it the page and camera) awake while recording
   useWakeLock(props.recordingStatus === "Recording");
@@ -223,6 +245,9 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       await updateSetting("outputDuration", setOutputDuration);
       await updateSetting("lockDuringTimelapse", setLockDuringTimelapse);
       await updateSetting("lowPowerMode", setLowPowerMode);
+      await updateSetting("timelapseAuto", setTimelapseAuto);
+      await updateSetting("timelapseAutoInterval", updateAutoInterval);
+      await updateSetting("smartPacing", setSmartPacing);
 
       const frames = await getSavedFrames();
       if (frames.length > 0) props.setCapturedFrames(frames);
@@ -300,10 +325,15 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       showError("Failed to capture frame", e);
       return;
     }
+    const extra = {
+      seq: nextFrameSeq(),
+      // From the full-size canvas just drawn: same picture as the JPEG
+      signature: frameSignature(canvasRef.current),
+    };
     const newFrame: CapturedFrame =
       props.recordingMode === "Solar"
-        ? { image, type: { mode: "Solar", solarEvent } }
-        : { image, type: { mode: props.recordingMode } };
+        ? { image, type: { mode: "Solar", solarEvent }, ...extra }
+        : { image, type: { mode: props.recordingMode }, ...extra };
     props.setCapturedFrames((prevFrames) => [...prevFrames, newFrame]);
     return newFrame;
   };
@@ -418,12 +448,20 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
 
     // Captures are anchored to the start time (no drift); see nextIntervalTarget
     const anchor = Date.now();
-    const interval = timelapseInterval;
-    lowPowerActiveRef.current =
-      lowPowerMode && interval >= LOW_POWER_MIN_INTERVAL_MS;
+    const auto = timelapseAuto;
+    // A new auto recording starts fast; resuming one carries on where it was
+    if (auto && props.capturedFrames.length === 0) {
+      updateAutoInterval(AUTO_START_INTERVAL_MS);
+    }
+    // Auto doubles this while recording, so always read it fresh
+    const currentInterval = () =>
+      auto ? autoIntervalRef.current : timelapseInterval;
 
     const scheduleNext = () => {
       if (runId !== runIdRef.current) return;
+      const interval = currentInterval();
+      lowPowerActiveRef.current =
+        lowPowerMode && interval >= LOW_POWER_MIN_INTERVAL_MS;
       scheduleCaptureAt(runId, nextIntervalTarget(anchor, interval), async () => {
         await timedCapture();
         scheduleNext();
@@ -436,7 +474,8 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       await captureFrame();
       setStatusMessage(
         "slow",
-        Date.now() - before > interval
+        // Auto: slow captures just mean a longer effective interval
+        !auto && Date.now() - before > currentInterval()
           ? "WARNING - this device can't capture frames as often as the selected interval. Some frames will be skipped."
           : undefined
       );
@@ -469,6 +508,32 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       scheduleNext();
     }, 1);
   };
+
+  // Auto interval: at AUTO_MAX_FRAMES drop every other frame and double the
+  // gap. Kept frames stay on the start-anchored grid (slots 0, 2, 4, ...),
+  // which is exactly the grid of the doubled interval.
+  useEffect(() => {
+    if (
+      !timelapseAuto ||
+      props.recordingMode !== "Timelapse" ||
+      props.recordingStatus !== "Recording" ||
+      props.capturedFrames.length < AUTO_MAX_FRAMES
+    ) {
+      return;
+    }
+    const snapshot = props.capturedFrames;
+    const kept = snapshot.filter((_, i) => i % 2 === 0);
+    const dropped = snapshot.filter((_, i) => i % 2 === 1);
+    updateAutoInterval(autoIntervalRef.current * 2);
+    // Frames captured since the snapshot (if any) are kept as they are
+    props.setCapturedFrames((prev) => [...kept, ...prev.slice(snapshot.length)]);
+    removeFrames(dropped, kept).catch((e) =>
+      console.error("Couldn't remove thinned frames", e)
+    );
+    console.log(
+      `Auto interval: ${snapshot.length} frames -> ${kept.length}, now every ${autoIntervalRef.current} ms`
+    );
+  }, [props.capturedFrames.length]);
 
   const discardFrames = async (): Promise<void> => {
     cancelSchedule();
@@ -516,6 +581,22 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
               width,
               height
             );
+          }
+
+          if (props.recordingMode === "Timelapse" && smartPacing) {
+            setVideoSaveMessage("Analysing motion");
+            const signatures: (Uint8Array | undefined)[] = [];
+            for (let i = 0; i < processedCaptures.length; i++) {
+              const frame = processedCaptures[i];
+              signatures.push(
+                frame.signature ?? (await signatureFromBlob(frame.image))
+              );
+            }
+            const picked = pacedIndices(signatures);
+            console.log(
+              `Smart pacing: ${picked.length} of ${processedCaptures.length} frames`
+            );
+            processedCaptures = picked.map((i) => processedCaptures[i]);
           }
 
           const calculatedFPS =
@@ -884,7 +965,10 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
                       outputFPS={outputFPS}
                       outputSpec={outputSpec}
                       outputDuration={outputDuration}
-                      timelapseInterval={timelapseInterval}
+                      timelapseInterval={
+                        timelapseAuto ? autoInterval : timelapseInterval
+                      }
+                      auto={timelapseAuto}
                       recordingStatus={props.recordingStatus}
                       statusMessages={statusMessages}
                     />
@@ -906,6 +990,11 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
                       setLockDuringTimelapse={setLockDuringTimelapse}
                       lowPowerMode={lowPowerMode}
                       setLowPowerMode={setLowPowerMode}
+                      timelapseAuto={timelapseAuto}
+                      setTimelapseAuto={setTimelapseAuto}
+                      autoInterval={autoInterval}
+                      smartPacing={smartPacing}
+                      setSmartPacing={setSmartPacing}
                     />
                     {cameraSettingsPanel}
                   </div>

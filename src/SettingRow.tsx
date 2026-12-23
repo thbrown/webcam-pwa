@@ -1,5 +1,5 @@
-import React from "react";
-import { Spinner } from "@blueprintjs/core";
+import React, { useEffect, useState } from "react";
+import { InputGroup, Spinner } from "@blueprintjs/core";
 import { ChevronDown, ChevronRight, Lock } from "@blueprintjs/icons";
 
 /**
@@ -47,3 +47,32 @@ export const SettingRow = (props: {
     {props.open ? <div className="setting-editor">{props.children}</div> : null}
   </div>
 );
+
+/** Number field that keeps what's being typed; reports valid values (> 0) */
+export const NumberField = (props: {
+  value: number;
+  unit: string;
+  onChange: (v: number) => void;
+}) => {
+  const [draft, setDraft] = useState(String(props.value));
+  useEffect(() => {
+    if (Number(draft) !== props.value) setDraft(String(props.value));
+    // Only follow outside changes, not our own keystrokes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.value]);
+  return (
+    <InputGroup
+      type="number"
+      inputMode="decimal"
+      value={draft}
+      rightElement={<span className="input-unit">{props.unit}</span>}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const v = Number(e.target.value);
+        if (e.target.value !== "" && isFinite(v) && v > 0) props.onChange(v);
+      }}
+      onBlur={() => setDraft(String(props.value))}
+    />
+  );
+};
+
