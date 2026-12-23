@@ -29,6 +29,7 @@ import {
   sizeMatches,
 } from "./Camera/resolution";
 import { showToast } from "./Utils/Toaster";
+import { SettingRow } from "./SettingRow";
 
 /*
  * Each setting is a row: bold name (tap to open/close its editor) and its
@@ -586,43 +587,31 @@ const fromOption = (values: unknown[], s: string) =>
     const busy = row.keys.some((k) => camera.pendingKeys.includes(k)) ||
       (row.kind === "aspect" && camera.pendingKeys.some((k) => RESOLUTION_KEYS.includes(k)));
     return (
-      <div key={row.id} className={"setting" + (open ? " open" : "")}>
-        <div className="setting-row">
-          <button
-            type="button"
-            className={"setting-name" + (modified ? " modified" : "")}
-            onClick={() => toggle(row.id)}
-            aria-expanded={open}
-          >
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-            <span className="setting-label">{row.label}</span>
-            {modified ? <span className="setting-dot" title="Changed from default" /> : null}
-            {locked ? <Lock size={12} className="setting-lock" title="Locked for this timelapse" /> : null}
-          </button>
-          <div className={"setting-value" + (asked ? " mismatch" : "")}>
-            {busy ? <Spinner size={12} /> : null}
-            <span>{valueText(row)}</span>
-            {asked ? <span className="setting-asked">asked {asked}</span> : null}
-          </div>
-        </div>
-        {open ? (
-          <div className="setting-editor">
-            {locked ? (
-              <div className="setting-hint">
-                Locked at its current value for this timelapse. Changing it
-                takes over from the lock.
-              </div>
-            ) : null}
-            {renderEditor(row)}
-            {modified &&
-            !(recording && (row.kind === "resolution" || row.kind === "aspect")) ? (
-              <Button small minimal icon={<Undo />} onClick={() => resetRow(row)}>
-                Reset to {row.kind === "group" ? "auto" : "default"}
-              </Button>
-            ) : null}
+      <SettingRow
+        key={row.id}
+        label={row.label}
+        value={valueText(row)}
+        open={open}
+        onToggle={() => toggle(row.id)}
+        modified={modified}
+        locked={locked}
+        asked={asked}
+        busy={busy}
+      >
+        {locked ? (
+          <div className="setting-hint">
+            Locked at its current value for this timelapse. Changing it takes
+            over from the lock.
           </div>
         ) : null}
-      </div>
+        {renderEditor(row)}
+        {modified &&
+        !(recording && (row.kind === "resolution" || row.kind === "aspect")) ? (
+          <Button small minimal icon={<Undo />} onClick={() => resetRow(row)}>
+            Reset to {row.kind === "group" ? "auto" : "default"}
+          </Button>
+        ) : null}
+      </SettingRow>
     );
   };
 

@@ -8,7 +8,6 @@ import {
   Spinner,
   Tab,
   Tabs,
-  Tooltip,
 } from "@blueprintjs/core";
 import React, { useRef, useState, useEffect } from "react";
 import {
@@ -41,6 +40,7 @@ const LOW_POWER_MIN_INTERVAL_MS = 30_000;
 /** How long before a capture the camera is turned back on in low power mode */
 const WARMUP_MS = 4_000;
 import { showError, showToast } from "./Utils/Toaster";
+import { Tooltip } from "./Utils/HoverTooltip";
 import { TimelapseRecordingStats } from "./Timelapse/TimelapseRecordingStats";
 import { StopMotionRecordingStats } from "./StopMotion/StopMotionRecordingStats";
 import { TimelapseControl } from "./Timelapse/TimelapseControl";

@@ -1,4 +1,5 @@
-import { Button, Tooltip } from "@blueprintjs/core";
+import { Button } from "@blueprintjs/core";
+import { Tooltip } from "../Utils/HoverTooltip";
 import React from "react";
 
 import { Record, Stop, Trash } from "@blueprintjs/icons";
