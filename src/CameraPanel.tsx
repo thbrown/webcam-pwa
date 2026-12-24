@@ -84,6 +84,8 @@ import { assertNever } from "./Utils/GenericUtils";
 import { useCamera } from "./Camera/useCamera";
 
 interface CameraPanelProps {
+  /** The Camera tab is showing (the panel stays mounted on other tabs) */
+  active: boolean;
   recordingStatus: RecordingStatus;
   setRecordingStatus: (v: RecordingStatus) => void;
   reloadSavedMedia: () => void;
@@ -115,6 +117,27 @@ const usePersistOnChange = (
   }, [value]);
 };
 
+/** Release the camera this long after it stops being in use */
+const IDLE_RELEASE_MS = 2_000;
+
+const usePageVisible = (): boolean => {
+  const [visible, setVisible] = useState(
+    () => document.visibilityState === "visible"
+  );
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onChange);
+    window.addEventListener("pageshow", onChange);
+    window.addEventListener("pagehide", onChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onChange);
+      window.removeEventListener("pageshow", onChange);
+      window.removeEventListener("pagehide", onChange);
+    };
+  }, []);
+  return visible;
+};
+
 const useScreenOrientation = (): "portrait" | "landscape" => {
   const query = "(orientation: portrait)";
   const [portrait, setPortrait] = useState(
@@ -134,6 +157,29 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const camera = useCamera(videoRef);
   const screenOrientation = useScreenOrientation();
+  const pageVisible = usePageVisible();
+
+  // Close the camera (and the browser's "camera in use" indicator) while
+  // nobody is looking and nothing is recording; reopen on return with the
+  // same device, settings and locks. Only reopens what it closed itself, so
+  // it never triggers a permission prompt.
+  const idleReleasedRef = useRef(false);
+  const inUse = props.active && pageVisible;
+  useEffect(() => {
+    if (props.recordingStatus === "Recording") return;
+    if (!inUse) {
+      if (camera.status !== "initialized" || camera.suspended) return;
+      const timer = setTimeout(() => {
+        idleReleasedRef.current = true;
+        camera.suspend();
+      }, IDLE_RELEASE_MS);
+      return () => clearTimeout(timer);
+    }
+    if (idleReleasedRef.current) {
+      idleReleasedRef.current = false;
+      camera.resume();
+    }
+  }, [inUse, props.recordingStatus, camera.status, camera.suspended]);
 
   const [savingVideo, setSavingVideo] = useState<boolean>(false);
   const [videoSaveMessage, setVideoSaveMessage] = useState<string>("");
@@ -676,8 +722,9 @@ export function CameraPanel(props: CameraPanelProps): JSX.Element {
       return placeholder(
         "#222",
         <div style={{ color: "white" }}>
-          Camera off to save power. It turns back on a few seconds before the
-          next frame.
+          {props.recordingStatus === "Recording"
+            ? "Camera off to save power. It turns back on a few seconds before the next frame."
+            : "Camera off while not in use. Turning it back on…"}
         </div>
       );
     }

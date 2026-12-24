@@ -10,10 +10,10 @@
 export const AUTO_START_INTERVAL_MS = 1000;
 /**
  * Auto interval: on reaching this many frames, every other frame is dropped
- * and the interval doubles. The video is always 600-1200 frames (20-40 s at
+ * and the interval doubles. The video is always 300-600 frames (10-20 s at
  * 30 fps), however long the recording runs, and storage stays bounded.
  */
-export const AUTO_MAX_FRAMES = 1200;
+export const AUTO_MAX_FRAMES = 600;
 
 /** Smart pacing never skips more than this many frames per frame shown */
 export const MAX_SPEEDUP = 8;

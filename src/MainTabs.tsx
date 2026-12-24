@@ -225,6 +225,7 @@ export function Main(props: MainProps): JSX.Element {
           title={<div className={getTabClass("camera")}>Camera</div>}
           panel={
             <CameraPanel
+              active={mainPanel === "camera"}
               recordingStatus={props.recordingStatus}
               setRecordingStatus={props.setRecordingStatus}
               reloadSavedMedia={reloadSavedMedia}
