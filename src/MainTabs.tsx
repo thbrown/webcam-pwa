@@ -315,13 +315,6 @@ export function Main(props: MainProps): JSX.Element {
           />
         )}
       </Tabs>
-      {props.recordingStatus === "Stopped" ? (
-        <div style={{ textAlign: "center", padding: "12px" }}>
-          <a href="metrics-privacy.html" target="_blank">
-            Privacy
-          </a>
-        </div>
-      ) : null}
       {videoToShow !== undefined ? (
         <Dialog
           title="Saved Video"
